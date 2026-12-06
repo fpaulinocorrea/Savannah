@@ -193,8 +193,6 @@ function MonthTimeline({ data, picked, onPick }: { data: CalendarData; picked: S
     el.scrollLeft = Math.max(0, x - label.offsetWidth - todayEl.offsetWidth * 2)
   }, [offset, todayN, start, days])
 
-  const sites = [...new Set(data.stays.map((s) => platformKey(s.platform)))]
-
   return (
     <section className="month-card" aria-label="Month calendar">
       <div className="month-bar">
@@ -229,16 +227,18 @@ function MonthTimeline({ data, picked, onPick }: { data: CalendarData; picked: S
                   const left = Math.max(a - start + 0.5, 0)
                   const right = Math.min(b - start + 0.5, days)
                   const past = b <= todayN
+                  const now = a <= todayN && todayN < b
                   const on = picked?.id === s.id
                   return (
                     <button
                       key={s.id}
-                      className={`tl-stay site-${platformKey(s.platform)} ${past ? 'is-past' : ''} ${on ? 'is-on' : ''} ${a < start ? 'cut-left' : ''} ${b > end - 1 ? 'cut-right' : ''}`}
+                      className={`tl-stay ${past ? 'is-past' : ''} ${now ? 'is-now' : ''} ${on ? 'is-on' : ''} ${a < start ? 'cut-left' : ''} ${b > end - 1 ? 'cut-right' : ''}`}
                       style={{ left: `${(left / days) * 100}%`, width: `${((right - left) / days) * 100}%` }}
                       onClick={() => onPick(s)}
                       title={`${s.guest_name} · ${niceDay(s.arrival)} → ${niceDay(s.departure)} · ${platformName(s.platform)}`}
                       aria-label={`${s.guest_name}, ${niceDay(s.arrival)} to ${niceDay(s.departure)}, ${platformName(s.platform)}`}
                     >
+                      <Avatar name={s.guest_name} photo={s.photo} size={26} />
                       <span>{firstName(s.guest_name)}</span>
                     </button>
                   )
@@ -250,9 +250,8 @@ function MonthTimeline({ data, picked, onPick }: { data: CalendarData; picked: S
       </div>
 
       <div className="tl-legend">
-        {sites.map((k) => (
-          <span key={k}><i className={`swatch site-${k}`} />{k === 'airbnb' ? 'Airbnb' : k === 'vrbo' ? 'Vrbo' : k === 'direct' ? 'Direct' : 'Other'}</span>
-        ))}
+        <span><i className="swatch swatch-now" />Staying now</span>
+        <span><i className="swatch swatch-booked" />Booked</span>
         <span><i className="swatch swatch-today" />Today</span>
         <span className="muted">Tap a stay to see it</span>
       </div>
