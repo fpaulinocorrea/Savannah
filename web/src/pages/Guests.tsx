@@ -695,12 +695,6 @@ function ReplyBox({ convo, claudeReady, inserted, onChange, reload }: {
         <button className="btn btn-send" disabled={!!busy || drafting || !text.trim() || needsFill} onClick={send}>
           <Send size={18} aria-hidden="true" /> {busy === 'send' ? 'Sending…' : sendLabel(convo.reservation.platform)}
         </button>
-        {text.trim() && !busy && !drafting && (
-          <button className="btn btn-small" onClick={cancel}><X size={15} aria-hidden="true" /> Cancel</button>
-        )}
-        {dropped && !text.trim() && (
-          <span className="muted small" role="status">Draft cleared. <button className="link-btn" onClick={bringBack}>Bring it back</button></span>
-        )}
         {claudeReady && (lastIsGuest || text.trim()) && (
           <div className="adjusts" role="group" aria-label="Suggested reply">
             <button className="btn btn-small" disabled={!!busy || drafting} onClick={() => suggest('')}>
@@ -716,9 +710,17 @@ function ReplyBox({ convo, claudeReady, inserted, onChange, reload }: {
             ))}
           </div>
         )}
-        {d && (d.status === 'ready' || d.status === 'error') && (
+        {((d && (d.status === 'ready' || d.status === 'error')) || text.trim() || dropped) && (
           <span className="draft-actions-end">
-            <button className="link-btn" disabled={!!busy} onClick={() => api.skip(d.id).then(reload)}>No reply needed</button>
+            {d && (d.status === 'ready' || d.status === 'error') && (
+              <button className="link-btn" disabled={!!busy} onClick={() => api.skip(d.id).then(reload)}>No reply needed</button>
+            )}
+            {dropped && !text.trim() && (
+              <span className="muted small" role="status">Draft cleared. <button className="link-btn" onClick={bringBack}>Bring it back</button></span>
+            )}
+            {text.trim() && (
+              <button className="btn btn-small" disabled={!!busy || drafting} onClick={cancel}><X size={15} aria-hidden="true" /> Cancel</button>
+            )}
           </span>
         )}
       </div>

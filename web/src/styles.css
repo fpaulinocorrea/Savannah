@@ -434,7 +434,7 @@ a.app-card:hover { border-color: var(--line-strong); }
 .btn-send { background: var(--acacia); border-color: var(--acacia); color: var(--on-accent); min-width: 120px; }
 .btn-send:disabled { opacity: 0.45; cursor: not-allowed; }
 .adjusts { display: flex; gap: 4px; flex-wrap: wrap; }
-.draft-actions-end { margin-left: auto; display: flex; gap: 8px; }
+.draft-actions-end { margin-left: auto; display: flex; gap: 8px; align-items: center; }
 
 .sent-list ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; }
 .sent-list li { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 10px; background: var(--surface); border: 1px solid var(--line); font-size: 15px; color: var(--acacia); }
@@ -446,7 +446,7 @@ a.app-card:hover { border-color: var(--line-strong); }
   .draft-card { padding: 16px; border-radius: 14px; }
   .reply { width: 100%; }
   .btn-send { flex: 1 1 100%; }
-  .draft-actions-end { margin-left: 0; width: 100%; justify-content: space-between; }
+  .draft-actions-end { margin-left: 0; width: 100%; justify-content: flex-end; }
 }
 .guests, .inbox, .sent-list ul { grid-template-columns: minmax(0, 1fr); }
 .sent-list li { min-width: 0; }
