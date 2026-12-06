@@ -31,10 +31,41 @@ def _homes(db: Session) -> tuple[str, str] | None:
     return (craftsman, cottage) if craftsman and cottage else None
 
 
+WEATHER_KEY = "weather_forecast_added_2026_12"
+WEATHER_AI = {
+    "weather": True,
+    "instructions": ("A short, warm note the day before they arrive about the weather for the first days of their stay, "
+                     "using the forecast in the facts (in plain words; mention a temperature only if it helps, like a cold "
+                     "night or snow). If snow or ice is likely, ask them to drive carefully. If there's no forecast, talk "
+                     "about the season instead: in winter, that it can get cold and snowy; between May and November, the "
+                     "South Pearl Street Farmers Market on Sundays. Mention the check-in time."),
+}
+WEATHER_NOTE = ("New AI-written message, off. Claude writes it for each stay with the Open-Meteo weather forecast "
+                "(free, no key) and you OK each one. Stays more than 2 weeks out get a note about the season instead.")
+
+
+def add_forecast(db: Session) -> None:
+    """Dec 6, 2026: give the weather note the live forecast (Felipe said yes). Leaves it off and in Suggest."""
+    from .scheduled import ScheduledRule
+
+    if get_setting(db, WEATHER_KEY):
+        return
+    rule = db.exec(select(ScheduledRule).where(ScheduledRule.name == "Weather and seasonal note")).first()
+    if rule:
+        ai = json.loads(rule.ai_json or "{}")
+        ai.update(WEATHER_AI)
+        rule.ai_json = json.dumps(ai)
+        rule.note = WEATHER_NOTE
+        db.add(rule)
+        db.commit()
+    set_setting(db, WEATHER_KEY, "yes")
+
+
 def run(db: Session) -> str:
     from .scheduled import ScheduledRule
 
     if get_setting(db, DONE_KEY):
+        add_forecast(db)
         return "already done"
     homes = _homes(db)
     if not homes:
@@ -86,13 +117,13 @@ def run(db: Session) -> str:
                          "on Sundays. Mention the check-in time."),
         "tone": "warm", "max_words": 70, "must": ["Guest first name"], "never": [], "fallback": "hold",
     }
+    ai_weather.update(WEATHER_AI)
     have = {r.name for r in db.exec(select(ScheduledRule)).all()}
     if "Weather and seasonal note" not in have:
         db.add(ScheduledRule(
             name="Weather and seasonal note", body="", homes_json="[]", mode="suggest", active=False, kind="ai",
             triggers_json=json.dumps([_t("before_checkin", 1, "days", at="10:00")]), ai_json=json.dumps(ai_weather),
-            note=("New AI-written message, off. Claude writes it for each stay from these instructions and you OK each one. "
-                  "Savannah has no live weather forecast yet, so it talks about the season, not the actual forecast."),
+            note=WEATHER_NOTE,
         ))
     made = 0
     for it in items:
@@ -107,5 +138,6 @@ def run(db: Session) -> str:
         made += 1
     db.commit()
     set_setting(db, DONE_KEY, f"imported {made} messages (off)")
+    set_setting(db, WEATHER_KEY, "yes")
     log.info("imported %s Hospitable messages (off)", made)
     return f"imported {made}"

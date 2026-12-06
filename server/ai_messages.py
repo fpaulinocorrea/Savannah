@@ -83,6 +83,18 @@ async def write_for_stay(db: Session, rule, stay: dict, vals: dict[str, str]) ->
         return "", "Claude isn't connected (Settings → Connections).", False
     host = get_setting(db, "owner_name") or "the host"
     facts = _facts(vals, stay)
+    forecast_note = ""
+    if ai.get("weather"):
+        from . import calendar_api, weather
+
+        prop = next((p for p in calendar_api.load_properties() if p.get("home") == stay.get("property_name")), {})
+        lines = await weather.for_stay(stay, prop.get("city", ""), prop.get("state", ""))
+        if lines:
+            facts += "\n- Weather forecast for the start of their stay (Open-Meteo):\n" + "\n".join("  - " + x for x in lines)
+            forecast_note = "used the Open-Meteo forecast"
+        else:
+            facts += "\n- Weather forecast: not available (more than 2 weeks away, or the service didn't answer). Talk about the season, not the forecast."
+            forecast_note = "no forecast available, wrote about the season"
     convo = conversations.load(stay.get("id", "")) or {}
     thread = drafting._format_thread(convo.get("messages", [])) if convo.get("messages") else "(no messages yet)"
     samples = conversations.similar(ai.get("instructions", ""), stay.get("property_name", ""), k=4)
@@ -124,4 +136,6 @@ Length: at most {int(ai.get('max_words') or 80)} words.
     notes = "; ".join(("OK: " if r else "FAILED: ") + m for r, m in results)
     if lang:
         notes += f"; asked to write in {lang}"
+    if forecast_note:
+        notes += f"; {forecast_note}"
     return text, notes, ok

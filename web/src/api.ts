@@ -251,7 +251,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 export type SchedTrigger = {
   timing: string; amount: number; unit: 'minutes' | 'hours' | 'days'; at: string; condition: string; weekday?: number
 }
-export type SchedAi = { instructions: string; tone: string; max_words: number; must: string[]; never: string[]; fallback: 'hold' | 'template' }
+export type SchedAi = { instructions: string; tone: string; max_words: number; must: string[]; never: string[]; fallback: 'hold' | 'template'; weather?: boolean }
 export type SchedRule = {
   id: number; name: string; body: string; triggers: SchedTrigger[]; early_checkin: boolean
   homes: string[]; mode: 'auto' | 'suggest'; active: boolean

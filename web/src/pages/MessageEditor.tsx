@@ -328,6 +328,10 @@ function AiFields({ ai, onChange, fields }: { ai: SchedAi; onChange: (a: SchedAi
           <input className="msg-input" type="number" min={20} max={400} value={ai.max_words} onChange={(e) => set({ max_words: Number(e.target.value) || 80 })} />
         </label>
       </div>
+      <label className="msg-check-row">
+        <input type="checkbox" checked={!!ai.weather} onChange={(e) => set({ weather: e.target.checked })} />
+        <span>Give Claude the weather forecast for their first days (Open-Meteo, free). Stays more than 2 weeks out get none.</span>
+      </label>
       <TagList label="Must include" items={ai.must} onChange={(must) => set({ must })} suggest={Object.values(fields)} />
       <TagList label="Never say" items={ai.never} onChange={(never) => set({ never })} suggest={['Discounts', 'Early check-in', 'Late check-out']} />
       <div className="msg-row">

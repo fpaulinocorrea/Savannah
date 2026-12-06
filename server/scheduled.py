@@ -808,6 +808,7 @@ class AiSettings(BaseModel):
     must: list[str] = []
     never: list[str] = []
     fallback: str = "hold"  # hold | template
+    weather: bool = False  # add the Open-Meteo forecast for the stay to Claude's facts
 
 
 class RuleBody(BaseModel):
