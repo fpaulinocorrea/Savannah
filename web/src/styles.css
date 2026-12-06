@@ -1199,11 +1199,11 @@ a.app-card:hover { border-color: var(--line-strong); }
 /* Booking site on the calendar: tile border only (light red = Airbnb, navy = Vrbo) */
 :root { --edge-airbnb: #F0848E; --edge-vrbo: #1F3A6E; }
 @media (prefers-color-scheme: dark) { :root { --edge-airbnb: #E8838C; --edge-vrbo: #7C9BDB; } }
-.tl-stay.edge-airbnb, .tl-stay.edge-vrbo { border-width: 1.5px; }
+.tl-stay.edge-airbnb, .tl-stay.edge-vrbo { border-width: 1px; }
 .tl-stay.edge-airbnb { border-color: var(--edge-airbnb); }
 .tl-stay.edge-vrbo { border-color: var(--edge-vrbo); }
-.swatch.edge-airbnb { box-shadow: inset 0 0 0 1.5px var(--edge-airbnb); }
-.swatch.edge-vrbo { box-shadow: inset 0 0 0 1.5px var(--edge-vrbo); }
+.swatch.edge-airbnb { box-shadow: inset 0 0 0 1px var(--edge-airbnb); }
+.swatch.edge-vrbo { box-shadow: inset 0 0 0 1px var(--edge-vrbo); }
 
 /* The stay you tapped */
 .stay-card {
