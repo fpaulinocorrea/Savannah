@@ -8,3 +8,7 @@ web/node_modules/
 imports/
 cloudflared-linux-amd64.deb
 web/dist/
+.claude/skills/
+skills-lock.json
+.hallmark/
+.taste-skill/

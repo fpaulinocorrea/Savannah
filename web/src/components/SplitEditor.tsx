@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { Check, FileText, Plus, Split, Trash2 } from 'lucide-react'
 import { api, ApiError, money, shortDate, type LedgerAccount, type Txn } from '../api'
 import CategorySelect from './CategorySelect'
+import { escrowSummary } from './EscrowCheck'
 
 type Part = { category_id: number | null; dollars: string; memo: string }
 
@@ -30,7 +31,7 @@ export default function SplitEditor({ t, accounts, onDone, onCancel }: {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [reading, setReading] = useState(false)
-  const [fromStatement, setFromStatement] = useState<{ text: string; warning: string } | null>(null)
+  const [fromStatement, setFromStatement] = useState<{ text: string; warning: string; escrow: { text: string; ok: boolean } | null } | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
 
   async function readStatement(file: File | undefined) {
@@ -41,7 +42,7 @@ export default function SplitEditor({ t, accounts, onDone, onCancel }: {
       const filled = r.lines.map((ln) => ({ category_id: ln.category_id, dollars: (ln.amount_cents / 100).toFixed(2), memo: ln.label }))
       if (filled.length) setParts(filled)
       const when = r.statement_date ? ` (statement ${shortDate(r.statement_date)})` : ''
-      setFromStatement({ text: `Filled in from ${r.lender || 'your statement'}${when}, ${r.where}.`, warning: r.warning })
+      setFromStatement({ text: `Filled in from ${r.lender || 'your statement'}${when}, ${r.where}.`, warning: r.warning, escrow: r.escrow ? escrowSummary(r.escrow) : null })
     } catch (e) {
       setError((e as ApiError).message)
     }
@@ -92,11 +93,16 @@ export default function SplitEditor({ t, accounts, onDone, onCancel }: {
         <button className="btn btn-small" onClick={() => fileInput.current?.click()} disabled={reading || busy}>
           <FileText size={16} aria-hidden="true" /> {reading ? 'Reading the statement…' : 'Fill in from mortgage statement'}
         </button>
-        {!fromStatement && !reading && <span className="muted small">PDF or photo. Savannah finds principal, interest and escrow.</span>}
+        {!fromStatement && !reading && <span className="muted small">PDF or photo. Savannah finds principal, interest and escrow, and records what was paid out of escrow (taxes, insurance, PMI).</span>}
       </div>
       {fromStatement && (
         <p className={fromStatement.warning ? 'error' : 'success'} role="status">
           {fromStatement.warning ? null : <Check size={16} aria-hidden="true" />} {fromStatement.text}{fromStatement.warning ? ` ${fromStatement.warning}` : ''}
+        </p>
+      )}
+      {fromStatement?.escrow && (
+        <p className={`small ${fromStatement.escrow.ok ? 'success' : 'error'}`} role="status">
+          {fromStatement.escrow.ok && <Check size={15} aria-hidden="true" />} Escrow: {fromStatement.escrow.text}
         </p>
       )}
       <ul className="split-parts">

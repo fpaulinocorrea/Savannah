@@ -63,7 +63,7 @@ engine = create_engine(
 
 
 def init_db() -> None:
-    from . import ledger, reports  # noqa: F401  (registers the bookkeeping and report tables)
+    from . import escrow, ledger, reports, scheduled  # noqa: F401  (registers the bookkeeping, report, escrow and scheduled-message tables)
 
     config.ensure_folders()
     SQLModel.metadata.create_all(engine)
@@ -71,6 +71,8 @@ def init_db() -> None:
     from . import fixups
 
     fixups.run_pending()
+    with Session(engine) as db:
+        scheduled.seed_defaults(db)
 
 
 def _add_missing_columns() -> None:

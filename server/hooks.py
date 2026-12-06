@@ -73,6 +73,9 @@ async def _check_soon() -> None:
 
 async def _handle(action: str, data: dict) -> None:
     try:
+        if action.startswith("reservation"):
+            from . import calendar_api
+            calendar_api.mark_stale()  # the Calendar tab gets the change next time it opens
         known = [i for i in _find_ids(data) if conversations.load(i)]
         if known and action.startswith("message"):
             draft_id = await sync.refresh_one(known[0])

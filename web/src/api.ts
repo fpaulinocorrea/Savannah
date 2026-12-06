@@ -92,6 +92,25 @@ export type Txn = {
   needs_review: boolean; suggested_rule: string
   splits: { category_id: number | null; category: string; amount_cents: number; memo: string }[]
 }
+export type ChartSide = 'own' | 'owe' | 'yours' | 'income' | 'expense'
+export type ChartAccount = {
+  id: number; name: string; short: string; parent: string; type_key: string; type_label: string; side: ChartSide
+  cents: number; entries: number; active: boolean; description: string; source: string; linked: string; linked_short: string; protected: string
+}
+export type ChartInfo = {
+  accounts: ChartAccount[]; totals: Record<ChartSide, number>; profit_so_far: number; year: number
+  types: { key: string; label: string; side: ChartSide }[]
+}
+export type ChartEntry = { txn_id: number; date: string; description: string; other: string; cents: number; can_undo: boolean }
+export type ChartDetail = {
+  id: number; name: string; side: ChartSide; type_key: string; cents: number
+  months: { label: string; cents: number }[]; entries: ChartEntry[]; total_entries: number
+  can_delete: boolean; children: number; linked: string
+}
+export type NewChartAccount = {
+  name: string; type_key: string; parent_id: number | null; description: string; opening_cents: number | null; opening_date: string
+}
+export type ChartChange = { name?: string; parent_id?: number | null; move?: boolean; type_key?: string; description?: string; active?: boolean }
 export type ImportFile = { name: string; size: number; kind: '' | 'accounts' | 'transactions' | 'journal' }
 export type JournalPreview = {
   blocks: number; splits_filled: number; splits_still_missing: number; journal_entries: number
@@ -103,9 +122,22 @@ export type Preview = {
   accounts: { name: string; count: number }[]; skipped: number; skipped_reasons: Record<string, number>
   samples: { date: string; description: string; amount_cents: number; account: string; category: string }[]
 }
+export type EscrowCmp = { statement_cents: number; savannah_cents: number; difference_cents: number; matches: boolean; note: string; hint: string }
+export type EscrowStatement = {
+  id: number; statement_date: string; lender: string; file_name: string
+  escrow: EscrowCmp | null; loan: EscrowCmp | null
+  disbursements: { date: string; label: string; cents: number }[]
+}
+export type EscrowItem = { date: string; label: string; cents: number; category?: string; fixed_date?: boolean }
+export type EscrowResult = { added: EscrowItem[]; found: EscrowItem[]; notes: string[]; escrow_account: string; check: EscrowStatement | null }
+export type EscrowInfo = {
+  escrow_account: string; loan_account: string; escrow_now_cents: number; loan_now_cents: number | null
+  statements: EscrowStatement[]; claude_connected: boolean
+}
 export type StatementSplit = {
   lines: { part: string; label: string; category_id: number | null; amount_cents: number }[]
   where: string; statement_date: string; lender: string; warning: string
+  escrow?: EscrowResult | null
 }
 export type RuleMode = 'auto' | 'suggest'
 export type Rule = { id: number; match: string; direction: string; category: string; times_used: number; mode: RuleMode; split: boolean }
@@ -128,6 +160,8 @@ export type Upcoming = {
   months: { month: string; count: number; payout_cents: number; missing: number }[]
   total_cents: number; missing: number
 }
+export type Stay = Booking & { photo?: string; guests?: number | null }
+export type CalendarData = { saved_at: string | null; from: string; today: string; homes: string[]; stays: Stay[]; error: string }
 export type ForecastKind = 'income' | 'card' | 'fixed' | 'cost'
 export type ForecastEvent = { date: string; kind: ForecastKind; label: string; cents: number }
 export type Forecast = {
@@ -207,6 +241,26 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   return data as T
 }
 
+export type SchedTrigger = { timing: string; amount: number; unit: 'hours' | 'days'; at: string; condition: string }
+export type SchedRule = {
+  id: number; name: string; body: string; triggers: SchedTrigger[]; early_checkin: boolean
+  homes: string[]; mode: 'auto' | 'suggest'; active: boolean
+}
+export type SchedSend = {
+  id: number; rule_id: number; rule_name: string; reservation_id: string; guest_name: string; property_name: string
+  arrival: string; departure: string; due_at: string | null; text: string; status: 'waiting' | 'sent' | 'skipped' | 'error'
+  error: string; sent_at: string | null
+}
+export type SchedUpcoming = {
+  rule_id: number; rule_name: string; trigger: number; mode: 'auto' | 'suggest'; due_at: string
+  guest_name: string; property_name: string; arrival: string; departure: string
+}
+export type ScheduledInfo = {
+  rules: SchedRule[]; waiting: SchedSend[]; recent: SchedSend[]; upcoming: SchedUpcoming[]; homes: string[]
+  checkin_time: string; checkout_time: string; timings: Record<string, string>; conditions: Record<string, string>
+}
+export type SchedRuleBody = Omit<SchedRule, 'id'>
+
 export const api = {
   status: () => request<Status>('GET', '/status'),
   setup: (name: string, password: string) => request('POST', '/setup', { name, password }),
@@ -242,9 +296,28 @@ export const api = {
   improve: (reservationId: string, text: string, adjust = '') => request<{ text: string }>('POST', `/guests/conversation/${reservationId}/improve`, { text, adjust }),
   skip: (id: number) => request('POST', `/drafts/${id}/skip`),
 
+  scheduled: () => request<ScheduledInfo>('GET', '/scheduled'),
+  addSchedRule: (b: SchedRuleBody) => request<SchedRule>('POST', '/scheduled/rules', b),
+  saveSchedRule: (id: number, b: SchedRuleBody) => request<SchedRule>('PUT', `/scheduled/rules/${id}`, b),
+  deleteSchedRule: (id: number) => request('DELETE', `/scheduled/rules/${id}`),
+  schedTimes: (checkin_time: string, checkout_time: string) => request('POST', '/scheduled/times', { checkin_time, checkout_time }),
+  schedPreview: (body: string) => request<{ text: string }>('POST', '/scheduled/preview', { body }),
+  schedSend: (id: number, text: string) => request('POST', `/scheduled/sends/${id}/send`, { text }),
+  schedSkip: (id: number) => request('POST', `/scheduled/sends/${id}/skip`),
+
   books: () => request<BooksSummary>('GET', '/books/summary'),
   accounts: () => request<LedgerAccount[]>('GET', '/books/accounts'),
   addAccount: (name: string, type: string) => request<LedgerAccount>('POST', '/books/accounts', { name, type }),
+  chart: () => request<ChartInfo>('GET', '/books/chart'),
+  chartAccount: (id: number, offset = 0) => request<ChartDetail>('GET', `/books/chart/${id}?offset=${offset}`),
+  addChartAccount: (body: NewChartAccount) => request<{ id: number; name: string }>('POST', '/books/chart', body),
+  changeChartAccount: (id: number, body: ChartChange) => request<{ ok: boolean; name: string }>('PATCH', `/books/chart/${id}`, body),
+  deleteChartAccount: (id: number) => request('DELETE', `/books/chart/${id}`),
+  mergeChartAccount: (id: number, into_id: number) => request<{ ok: boolean; moved: number; into: string }>('POST', `/books/chart/${id}/merge`, { into_id }),
+  balanceOn: (id: number, date: string) => request<{ cents: number }>('GET', `/books/chart/${id}/balance-on?date=${date}`),
+  setBalance: (id: number, cents: number, date: string, other_id: number | null) =>
+    request<{ ok: boolean; difference_cents: number }>('POST', `/books/chart/${id}/set-balance`, { cents, date, other_id }),
+  undoChartEntry: (txnId: number) => request('DELETE', `/books/chart/entries/${txnId}`),
   starterChart: () => request<{ added: number }>('POST', '/books/starter-chart'),
   importFiles: () => request<{ folder: string; files: ImportFile[] }>('GET', '/books/imports'),
   importAccounts: (file: string) => request<{ added: number; updated: number }>('POST', '/books/import/accounts', { file }),
@@ -271,6 +344,17 @@ export const api = {
     request<PL>('GET', `/reports/pl?start=${c.start}&end=${c.end}&breakdown=${c.breakdown}&compare=${c.compare}`),
   cashflow: (c: ReportConfig) => request<CashFlow>('GET', `/reports/cashflow?start=${c.start}&end=${c.end}&breakdown=${c.breakdown}`),
   upcoming: (refresh = false) => request<Upcoming>('GET', `/reports/upcoming${refresh ? '?refresh=true' : ''}`),
+  calendar: async (refresh = false): Promise<CalendarData> => {
+    try {
+      return await request<CalendarData>('GET', `/calendar${refresh ? '?refresh=true' : ''}`)
+    } catch (e) {
+      // Before Savannah restarts with the calendar engine: use the upcoming bookings it already has.
+      if (!(e instanceof ApiError) || e.status !== 404) throw e
+      const u = await request<Upcoming>('GET', `/reports/upcoming${refresh ? '?refresh=true' : ''}`)
+      const today = new Date().toLocaleDateString('en-CA')
+      return { saved_at: u.saved_at, from: today, today, homes: [...new Set(u.bookings.map((b) => b.property_name).filter(Boolean))].sort(), stays: u.bookings, error: u.error }
+    }
+  },
   forecast: (refresh = false) => request<Forecast>('GET', `/reports/forecast${refresh ? '?refresh=true' : ''}`),
   setForecastChoices: (c: ForecastChoices) => request('POST', '/reports/forecast/choices', c),
   setForecastMin: (cents: number) => request<{ min_cents: number }>('POST', '/reports/forecast/minimum', { cents }),
@@ -292,6 +376,15 @@ export const api = {
   plaidLinkToken: (item_id = '', products: string[] = []) => request<{ link_token: string }>('POST', '/plaid/link-token', { item_id, products }),
   plaidExchange: (public_token: string, institution: string, reconnected_item = '') =>
     request('POST', '/plaid/exchange', { public_token, institution, reconnected_item }),
+  escrow: () => request<EscrowInfo>('GET', '/books/escrow'),
+  readMortgageStatement: async (file: File) => {
+    const body = new FormData()
+    body.append('file', file)
+    const res = await fetch('/api/books/escrow/statement', { method: 'POST', body, credentials: 'same-origin' })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) throw new ApiError(res.status, data.detail || 'Could not read that statement.')
+    return data as EscrowResult
+  },
   readStatement: async (txnId: number, file: File) => {
     const body = new FormData()
     body.append('file', file)

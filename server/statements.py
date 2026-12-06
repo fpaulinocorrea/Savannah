@@ -41,6 +41,10 @@ PROMPT = """This is a mortgage (home loan) statement. Read it and reply with onl
 - "payments" are payments the lender received during the statement period (often in "Transaction Activity"). Only include actual payments, not insurance or tax disbursements.
 """
 
+from .escrow import PROMPT_EXTRA  # noqa: E402  (escrow disbursements, escrow balance, principal balance)
+
+PROMPT = PROMPT + PROMPT_EXTRA
+
 
 class StatementError(Exception):
     pass
@@ -65,7 +69,7 @@ async def read_statement(api_key: str, name: str, data: bytes) -> dict:
     client = anthropic.AsyncAnthropic(api_key=api_key)
     try:
         res = await client.messages.create(
-            model=drafting.MODEL, max_tokens=1500,
+            model=drafting.MODEL, max_tokens=3000,
             messages=[{"role": "user", "content": [block, {"type": "text", "text": PROMPT}]}],
         )
     except anthropic.AuthenticationError:
@@ -201,14 +205,15 @@ def fill_split(db: Session, t: Txn, info: dict) -> dict:
     }
 
 
-def keep_copy(info: dict, name: str, data: bytes) -> None:
-    """Save the statement in data/statements/ (e.g. 'Freedom Mortgage 2371 2026-09-01.pdf')."""
+def keep_copy(info: dict, name: str, data: bytes) -> str:
+    """Save the statement in data/statements/ (e.g. 'Freedom Mortgage 2371 2026-09-01.pdf'). Returns the file name."""
     folder = config.DATA_DIR / "statements"
     folder.mkdir(parents=True, exist_ok=True)
     ext = ".pdf" if data[:4] == b"%PDF" else "." + name.rsplit(".", 1)[-1].lower()[:5]
     label = " ".join(str(x) for x in (info.get("lender"), info.get("loan_number_last4"), info.get("statement_date")) if x)
     label = re.sub(r"[^\w .-]", "", label).strip() or "statement"
     (folder / f"{label}{ext}").write_bytes(data)
+    return f"{label}{ext}"
 
 
 async def split_from_statement(db: Session, t: Txn, name: str, data: bytes) -> dict:
@@ -219,8 +224,17 @@ async def split_from_statement(db: Session, t: Txn, name: str, data: bytes) -> d
         raise StatementError("That file is too big. Statements are usually under 1 MB.")
     info = await read_statement(key, name, data)
     result = fill_split(db, t, info)
+    saved = ""
     try:
-        keep_copy(info, name, data)
+        saved = keep_copy(info, name, data)
     except OSError:
         pass
+    # The same statement also shows what the lender paid out of escrow (taxes, insurance, PMI).
+    from . import escrow
+
+    try:
+        result["escrow"] = escrow.process(db, info, saved)
+    except Exception:  # the split still works even if this part fails
+        db.rollback()
+        result["escrow"] = None
     return result

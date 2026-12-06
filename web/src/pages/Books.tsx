@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowDownLeft, ArrowUpRight, Check, CircleAlert, CircleCheck, History, Lightbulb, Link2, Undo2, UserRound, CreditCard, Landmark, RefreshCw, Search, Settings2, Sparkles, Split, Wand2, Zap } from 'lucide-react'
+import { ArrowDownLeft, ArrowUpRight, Check, CircleAlert, CircleCheck, History, Lightbulb, Link2, Undo2, UserRound, CreditCard, Landmark, RefreshCw, Scale, Search, Settings2, Sparkles, Split, Wand2, Zap } from 'lucide-react'
 import {
   api, ApiError, money, shortDate, timeAgo, type BalanceCheck, type BooksSummary, type LedgerAccount, type Txn,
   type RuleMode,
 } from '../api'
 import CategorySelect from '../components/CategorySelect'
 import ConnectBank from '../components/ConnectBank'
+import EscrowCheck from '../components/EscrowCheck'
 import SplitEditor from '../components/SplitEditor'
 
 export default function Books() {
@@ -41,7 +42,10 @@ export default function Books() {
     <div className="books">
       <header className="books-head">
         <h1 className="display">Books</h1>
-        <Link to="/books/setup" className="btn btn-small"><Settings2 size={16} aria-hidden="true" /> Setup</Link>
+        <div className="btn-row">
+          <Link to="/books/accounts" className="btn btn-small"><Scale size={16} aria-hidden="true" /> Accounts</Link>
+          <Link to="/books/setup" className="btn btn-small"><Settings2 size={16} aria-hidden="true" /> Setup</Link>
+        </div>
       </header>
 
       {(!hasChart || !hasBank) && <BooksSteps s={s} onDone={refreshAll} />}
@@ -72,6 +76,7 @@ export default function Books() {
       {hasBank && <SyncLine s={s} setS={setS} onDone={refreshAll} />}
 
       {hasChart && hasBank && <ChaseCheck tick={tick} onChange={load} />}
+      {hasChart && <EscrowCheck tick={tick} onChange={refreshAll} />}
 
       {hasChart && (
         <>

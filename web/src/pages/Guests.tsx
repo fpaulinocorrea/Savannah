@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { Archive, ArchiveRestore, ArrowLeft, Check, CheckCheck, CircleAlert, MessageCircle, RefreshCw, Search, Send, Sparkles, Undo2 } from 'lucide-react'
+import { Archive, ArchiveRestore, CalendarClock, ArrowLeft, Check, CheckCheck, CircleAlert, MessageCircle, RefreshCw, Search, Send, Sparkles, Undo2 } from 'lucide-react'
 import {
   api, ApiError, messageTime, platformName, stayDates, timeAgo, whenShort,
   type ConvoAction, type Conversation, type GuestsInfo, type InboxRow,
@@ -36,6 +36,7 @@ export default function Guests() {
       <header className="guests-head">
         <h1 className="display">Guests</h1>
         <span className="mode-pill">Suggest mode: you approve every reply</span>
+        <Link to="/scheduled" className="btn btn-small sched-link"><CalendarClock size={16} aria-hidden="true" /> Scheduled messages</Link>
       </header>
 
       {!ready && <SetupSteps info={info} />}

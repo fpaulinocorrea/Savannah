@@ -337,6 +337,186 @@ def forecast_choices_2026_11(db: Session) -> str:
     return f"done: {len(choices['cards'])} cards, {len(choices['categories'])} left out, {len(choices['cleaning'])} houses"
 
 
+def cash_redemption_rebate_2026_12(db: Session) -> str:
+    """Chase card points redeemed as cash are a rebate on purchases: they reduce expenses (not income,
+    not owner money). Adds the Auto rule "cash redemption" and files the Dec 2, 2026 deposit."""
+    from . import categorize
+    from .ledger import Rule
+
+    rebate = _account(db, "Credit card rebates", "Expenses", "Other Business Expenses")
+    categorize.make_rule(db, "cash redemption", rebate.id, "in", "auto")
+    rule = db.exec(select(Rule).where(Rule.match == "cash redemption", Rule.direction == "in")).first()
+    hits = [t for t in db.exec(select(Txn).where(Txn.amount_cents > 0, Txn.hidden == False)).all()  # noqa: E712
+            if str(t.date) == "2026-12-02" and categorize.rule_matches(rule, t)]
+    if len(hits) != 1:
+        return f"rule added; Dec 2 deposit not changed: found {len(hits)} matching transactions"
+    t = hits[0]
+    if t.category_source in ("split", "rule-split", "qb-split"):
+        return "rule added; Dec 2 deposit not changed: it is split"
+    t.category_id, t.category_source, t.needs_review = rebate.id, "rule", False
+    db.add(t)
+    db.commit()
+    return f"done: rule added, transaction {t.id} -> {rebate.name}"
+
+
+# This year's Freedom Mortgage statements (loan ••2371), read on Dec 5, 2026.
+_FREEDOM_2026 = [
+    ("2025-12-01", 2194.45, 733386.22, [("2025-11-12", "Mortgage Insurance", "mortgage_insurance", 293.95)]),
+    ("2026-01-01", 3137.86, 732697.37, [("2025-12-16", "Mortgage Insurance", "mortgage_insurance", 293.95)]),
+    ("2026-02-02", 2348.55, 732004.35, [("2026-01-09", "Mortgage Insurance", "mortgage_insurance", 293.95),
+                                        ("2026-01-30", "Tax Disbursement", "tax", 1732.72)]),
+    ("2026-06-01", 1167.57, 729190.16, [("2026-05-12", "Mortgage Insurance", "mortgage_insurance", 293.95),
+                                        ("2026-05-20", "Tax Disbursement", "tax", 1732.72)]),
+    ("2026-09-01", 2431.11, 727034.57, [("2026-08-14", "Mortgage Insurance", "mortgage_insurance", 293.95)]),
+    ("2026-10-01", 430.92, 726307.34, [("2026-09-03", "Hazard Insurance", "hazard_insurance", 2421.37),
+                                       ("2026-09-21", "Mortgage Insurance", "mortgage_insurance", 293.95)]),
+    ("2026-11-02", 852.10, 725575.72, [("2026-10-16", "Mortgage Insurance", "mortgage_insurance", 293.95)]),
+]
+
+
+def mortgage_statements_2026_12(db: Session) -> str:
+    """Escrow payments the lender made (taxes, home insurance, PMI) were never all in the books.
+    Records them from this year's statements, so the escrow account matches Freedom Mortgage:
+    - PMI with no statement on hand (Jul 2025, Jun + Jul 2026): added with an estimated date; reading
+      that month's statement later puts in the real date.
+    The loan's $636.97 gap is left alone on purpose: the Dec 2, 2024 payment is in the books twice
+    (QuickBooks history); waiting for Felipe to confirm with the FirstBank statement before removing it."""
+    import datetime as _dt
+
+    from . import escrow
+
+    esc = escrow.escrow_account(db)
+    pmi = escrow.category_for(db, "mortgage_insurance")
+    for d in ("2025-07-11", "2026-06-12", "2026-07-14"):
+        ext = f"escrow-est:2371:{d}:29395:mortgage_insurance"
+        if not db.exec(select(Txn).where(Txn.external_id == ext)).first():
+            db.add(Txn(external_id=ext, source="you", date=_dt.date.fromisoformat(d), merchant="Freedom Mortgage",
+                       description="Mortgage insurance (PMI) paid from escrow · Freedom Mortgage (date estimated, no statement)",
+                       amount_cents=-29395, account_id=esc.id, category_id=pmi.id if pmi else None,
+                       category_source="you" if pmi else "", needs_review=pmi is None))
+    db.commit()
+
+    added = found = 0
+    for sdate, esc_bal, principal, rows in _FREEDOM_2026:
+        info = {
+            "lender": "Freedom Mortgage", "loan_number_last4": "2371", "statement_date": sdate,
+            "escrow_balance": esc_bal, "principal_balance": principal,
+            "disbursements": [{"date": d, "description": desc, "type": k, "amount": amt} for d, desc, k, amt in rows],
+        }
+        r = escrow.process(db, info, f"Freedom Mortgage 2371 {sdate}.pdf")
+        added += len(r["added"])
+        found += len(r["found"])
+
+    return f"done: {added} escrow payments added, {found} already there, 3 estimated PMI"
+
+
+# The 5 Freedom Mortgage statements that turned up later on Dec 5, 2026.
+_FREEDOM_2026_MORE = [
+    ("2026-03-02", 3291.96, 731307.15, [("2026-02-09", "Mortgage Insurance", "mortgage_insurance", 293.95)]),
+    ("2026-04-01", 2057.93, 730605.73, [("2026-03-10", "Mortgage Insurance", "mortgage_insurance", 293.95),
+                                        ("2026-03-16", "Escrow Refund", "refund", 2177.44)]),
+    ("2026-05-01", 2479.11, 729900.08, [("2026-04-13", "Mortgage Insurance", "mortgage_insurance", 293.95)]),
+    ("2026-07-01", 1588.75, 728475.95, [("2026-06-11", "Mortgage Insurance", "mortgage_insurance", 293.95)]),
+    ("2026-08-03", 2009.93, 727757.43, [("2026-07-13", "Mortgage Insurance", "mortgage_insurance", 293.95)]),
+]
+
+
+def mortgage_statements_more_2026_12(db: Session) -> str:
+    """Reads the 5 statements that were missing (Mar, Apr, May, Jul, Aug 2026). Mostly confirms what's
+    in the books; the June and July 2026 PMI get their real dates (Jun 11, Jul 13)."""
+    from . import escrow
+
+    added = found = fixed = 0
+    for sdate, esc_bal, principal, rows in _FREEDOM_2026_MORE:
+        info = {
+            "lender": "Freedom Mortgage", "loan_number_last4": "2371", "statement_date": sdate,
+            "escrow_balance": esc_bal, "principal_balance": principal,
+            "disbursements": [{"date": d, "description": desc, "type": k, "amount": amt} for d, desc, k, amt in rows],
+        }
+        r = escrow.process(db, info, f"Freedom Mortgage 2371 {sdate}.pdf")
+        added += len(r["added"])
+        found += len(r["found"])
+        fixed += sum(1 for x in r["found"] if x.get("fixed_date"))
+    return f"done: {added} escrow payments added, {found} already there ({fixed} dates corrected)"
+
+
+def freedom_2024_fixes_2026_12(db: Session) -> str:
+    """Matches 2024 to Freedom Mortgage's 2024 Form 1098 and account history (Felipe, Dec 5, 2026).
+    1. Dec 2, 2024: the mortgage payment is in the QuickBooks history twice. Freedom received ONE
+       (1098 interest $49,516.99). The 2nd copy is removed (Felipe's choice). The old FirstBank checking
+       (closed) then shows $6,446.76 left over.
+    2. May 1, 2024 payment (Journal #8): Freedom got $6,446.76 with $1,327.03 escrow; QuickBooks had the
+       old $5,908.26 / $788.53. Escrow +$538.50, owner investments +$538.50.
+    3. Mar 12, 2024 (Journal #14): two $293.95 PMI lines Freedom never paid (1098 PMI = $2,939.50). Removed.
+    4. Escrow opening difference before Freedom's 2024 history: +$200.63 on Jan 1, 2024 (Opening balance equity)."""
+    import datetime as _dt
+
+    from . import escrow
+
+    acct = {a.name: a for a in db.exec(select(LedgerAccount)).all()}
+    esc, draws = acct.get("Escrow Tax and Insurance"), acct.get("Owner draws")  # draws: only checked to exist
+    inv, pmi = acct.get("Owner investments"), acct.get("Insurance:PMI")
+    loan, interest = acct.get("Real Estate Mortgages"), acct.get("Interest paid:Mortgage interest")
+    if not all((esc, draws, inv, pmi, loan, interest)):
+        return "skipped: accounts not as expected"
+    done = []
+
+    def parts(tid: int) -> list[TxnSplit]:
+        return db.exec(select(TxnSplit).where(TxnSplit.txn_id == tid)).all()
+
+    # 1. the Dec 2, 2024 copy
+    pays = db.exec(select(Txn).where(Txn.date == _dt.date(2024, 12, 2), Txn.amount_cents == -644676)).all()
+    pays = [t for t in pays if {p.category_id for p in parts(t.id)} == {loan.id, interest.id, esc.id}]
+    if len(pays) == 2:
+        # Removed from the books. Kept as a hidden row (not deleted) so re-importing the QuickBooks
+        # Transaction List can't bring it back (the import skips ids it already has).
+        dup = max(pays, key=lambda t: t.id)
+        dup.hidden, dup.needs_review = True, False
+        dup.description = dup.description + " (2nd copy: Freedom received only one; removed Dec 5, 2026)"
+        db.add(dup)
+        db.commit()
+        done.append(f"Dec 2 2024 copy (txn {dup.id}) removed")
+
+    # 2. May 1, 2024 (Journal #8)
+    for t in db.exec(select(Txn).where(Txn.date == _dt.date(2024, 5, 1), Txn.source == "journal")).all():
+        ps = parts(t.id)
+        e = [p for p in ps if p.category_id == esc.id and p.amount_cents == -78853]
+        i = [p for p in ps if p.category_id == inv.id and p.amount_cents == 590826]
+        if len(e) == 1 and len(i) == 1 and any(p.category_id == loan.id and p.amount_cents == -61067 for p in ps):
+            e[0].amount_cents, i[0].amount_cents = -132703, 644676
+            db.add(e[0])
+            db.add(i[0])
+            db.commit()
+            done.append("May 1 2024 escrow +$538.50")
+
+    # 3. Mar 12, 2024 (Journal #14): the two PMI pairs
+    for t in db.exec(select(Txn).where(Txn.date == _dt.date(2024, 3, 12), Txn.source == "journal")).all():
+        ps = parts(t.id)
+        p_lines = [p for p in ps if p.category_id == pmi.id and p.amount_cents == -29395]
+        e_lines = [p for p in ps if p.category_id == esc.id and p.amount_cents == 29395]
+        if len(p_lines) == 2 and len(e_lines) == 2:
+            for p in p_lines + e_lines:
+                db.delete(p)
+            db.commit()
+            done.append("Mar 12 2024 PMI x2 removed")
+
+    # 4. escrow opening difference
+    ext = f"acct-set:{esc.id}:freedom-2024-opening"
+    if not db.exec(select(Txn).where(Txn.external_id == ext)).first():
+        eq = _account(db, "Opening balance equity", "Equity", "Opening Balance Equity")
+        db.add(Txn(external_id=ext, source="you", date=_dt.date(2024, 1, 1), merchant="Freedom Mortgage",
+                   description="Escrow matched to Freedom Mortgage's 2024 starting balance",
+                   amount_cents=20063, account_id=esc.id, category_id=eq.id, category_source="you", needs_review=False))
+        db.commit()
+        done.append("escrow opening +$200.63")
+
+    # Freedom's Jan 1, 2025 statement, for the escrow/loan check
+    escrow.process(db, {"lender": "Freedom Mortgage", "loan_number_last4": "2371", "statement_date": "2025-01-01",
+                        "escrow_balance": 1204.15, "principal_balance": 740696.00, "disbursements": []},
+                   "Freedom Mortgage 2371 2025-01-01.pdf")
+    return "done: " + "; ".join(done) if done else "nothing matched: no changes"
+
+
 FIXUPS = [
     ("card_3572_is_qb_card_2026_11", card_3572_is_qb_card_2026_11),  # first: the heat pump charge moves
     ("heat_pump_2026_11", heat_pump_2026_11),
@@ -348,6 +528,10 @@ FIXUPS = [
     ("best_buy_range_2026", best_buy_range_2026),
     ("jetson_deposit_2026", jetson_deposit_2026),
     ("forecast_choices_2026_11", forecast_choices_2026_11),
+    ("cash_redemption_rebate_2026_12", cash_redemption_rebate_2026_12),
+    ("mortgage_statements_2026_12", mortgage_statements_2026_12),
+    ("mortgage_statements_more_2026_12", mortgage_statements_more_2026_12),
+    ("freedom_2024_fixes_2026_12", freedom_2024_fixes_2026_12),
 ]
 
 

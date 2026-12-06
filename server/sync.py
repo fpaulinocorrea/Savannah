@@ -347,10 +347,16 @@ async def import_history() -> None:
 
 
 async def watcher() -> None:
+    from . import scheduled
+
     await asyncio.sleep(5)
     while True:
         try:
             await check_now()
         except Exception:
             log.exception("watcher")
+        try:
+            await scheduled.run_due()
+        except Exception:
+            log.exception("scheduled messages")
         await asyncio.sleep(CHECK_EVERY_MINUTES * 60)

@@ -8,8 +8,11 @@ import Home from './pages/Home'
 import Guests from './pages/Guests'
 import Books from './pages/Books'
 import BooksSetup from './pages/BooksSetup'
+import Accounts from './pages/Accounts'
 import Settings from './pages/Settings'
 import Reports from './pages/Reports'
+import Calendar from './pages/Calendar'
+import Scheduled from './pages/Scheduled'
 
 export default function App() {
   const [status, setStatus] = useState<Status | null>(null)
@@ -50,8 +53,11 @@ export default function App() {
         <Route path="/" element={<Home name={status.name} />} />
         <Route path="/guests" element={<Guests />} />
         <Route path="/guests/:id" element={<Guests />} />
+        <Route path="/scheduled" element={<Scheduled />} />
+        <Route path="/calendar" element={<Calendar />} />
         <Route path="/books" element={<Books />} />
         <Route path="/books/setup" element={<BooksSetup />} />
+        <Route path="/books/accounts" element={<Accounts />} />
         <Route path="/reports" element={<Reports />} />
         <Route path="/settings" element={<Settings onSignOut={refresh} />} />
         <Route path="*" element={<Navigate to="/" replace />} />

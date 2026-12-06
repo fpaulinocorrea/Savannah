@@ -1,11 +1,12 @@
 import type { ReactNode } from 'react'
 import { NavLink } from 'react-router-dom'
-import { BookOpen, ChartColumn, House, MessageCircle, Settings } from 'lucide-react'
+import { BookOpen, CalendarDays, ChartColumn, House, MessageCircle, Settings } from 'lucide-react'
 import Logo from './Logo'
 
 const links = [
   { to: '/', label: 'Home', icon: House, end: true },
   { to: '/guests', label: 'Guests', icon: MessageCircle, end: false },
+  { to: '/calendar', label: 'Calendar', icon: CalendarDays, end: false },
   { to: '/books', label: 'Books', icon: BookOpen, end: false },
   { to: '/reports', label: 'Reports', icon: ChartColumn, end: false },
   { to: '/settings', label: 'Settings', icon: Settings, end: false },
