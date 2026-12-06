@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Proposal: Inbox, refreshed</title>
+<meta name="description" content="A proposal for Savannah’s inbox: Conversations and Scheduled as the page’s two views.">
+<link rel="stylesheet" href="../../web/node_modules/@fontsource-variable/geist/index.css">
+<link rel="stylesheet" href="../../web/node_modules/@fontsource-variable/geist-mono/index.css">
+<link rel="stylesheet" href="../../web/src/styles.css">
+<style>
+/* Hallmark · redesign: full (app screen) · shape: app screen · theme: brand (Savannah's own tokens) · signature: the queue · scope: app */
+/* critique: the old head stacked three rows of unrelated controls and hid Scheduled among list filters; this puts the page's two queues (conversations, lined-up sends) side by side at the top and gives every control one home. */
+/* Mock-up only. New classes: .ibx-* . Every colour and face from styles.css tokens. */
+html, body { overflow-x: clip; }
+body { background: var(--haze); color: var(--bark); font-family: var(--font-body); margin: 0; }
+.mock { max-width: 1240px; margin: 0 auto; padding: 32px 24px 80px; display: grid; gap: 48px; }
+.mock-note { font-size: 14px; color: var(--stone); max-width: 70ch; line-height: 1.5; margin: 0; }
+.mock-frame { display: grid; gap: 12px; }
+.mock-frame > h2 { font-size: 18px; margin: 0; }
+.mock-screen { background: var(--haze); border: 1px solid var(--line-strong); border-radius: var(--radius-door); padding: 24px; display: grid; gap: 16px; }
+
+/* page head: title, the two queues, settings link */
+.ibx-head { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.ibx-head h1 { font-family: var(--font-display); font-size: 28px; font-weight: 700; margin: 0; line-height: 1.1; }
+.ibx-views { display: inline-flex; gap: 4px; padding: 4px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+.ibx-views a { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 16px; border-radius: var(--radius-sm); color: var(--stone); font-weight: 600; font-size: 15px; text-decoration: none; }
+.ibx-views a:hover { color: var(--bark); }
+.ibx-views a[aria-current="page"] { background: var(--acacia-soft); color: var(--acacia-ink); }
+.ibx-views a:focus-visible, .ibx-link:focus-visible, .ibx-seg button:focus-visible, .ibx-chip:focus-visible, .ibx-up:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.ibx-n { font-size: 13px; font-weight: 600; border-radius: 6px; padding: 0 8px; line-height: 22px; background: var(--fill-disabled); color: var(--stone); font-variant-numeric: tabular-nums; }
+.ibx-n.is-due { background: var(--gold); color: var(--on-gold); }
+.ibx-head-end { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+.ibx-link { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 500; color: var(--stone); text-decoration: none; padding: 8px 4px; border-radius: 6px; }
+.ibx-link:hover { color: var(--bark); text-decoration: underline; }
+
+/* one quiet status line: how Savannah is working */
+.ibx-status { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; font-size: 14px; color: var(--stone); padding-bottom: 4px; border-bottom: 1px solid var(--line); }
+.ibx-status .mode-pill { font-size: 13px; padding: 2px 12px; }
+.ibx-status span { display: inline-flex; align-items: center; gap: 8px; }
+.ibx-status button { all: unset; cursor: pointer; font-weight: 600; color: var(--acacia-ink); border-radius: 4px; }
+.ibx-status button:hover { text-decoration: underline; }
+.ibx-status button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+/* two panes */
+.ibx-panes { display: grid; grid-template-columns: minmax(300px, 380px) minmax(0, 1fr); gap: 16px; align-items: start; }
+.ibx-list { display: grid; gap: 8px; }
+.ibx-row { display: flex; align-items: center; gap: 8px; }
+.ibx-seg { display: inline-flex; gap: 2px; padding: 4px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.ibx-seg button { border: 0; background: none; font: inherit; font-size: 14px; font-weight: 600; color: var(--stone); padding: 8px 12px; border-radius: 6px; cursor: pointer; display: inline-flex; gap: 8px; align-items: center; }
+.ibx-seg button[aria-pressed="true"] { background: var(--haze); color: var(--bark); box-shadow: inset 0 0 0 1px var(--line-strong); }
+.ibx-chips { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; }
+.ibx-chip { flex: none; min-height: 32px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line-strong); background: var(--surface); color: var(--bark); font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; }
+.ibx-chip[aria-pressed="true"] { background: var(--bark); border-color: var(--bark); color: var(--surface); }
+.ibx-chip.is-idea svg { color: var(--gold-ink); }
+.ibx-chip.is-idea[aria-pressed="true"] svg { color: var(--gold); }
+.ibx-sep { width: 1px; align-self: stretch; background: var(--line); flex: none; margin: 4px 2px; }
+
+.ibx-items { list-style: none; margin: 0; padding: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+.ibx-item { display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+.ibx-item:last-child { border-bottom: 0; }
+.ibx-item.is-open { background: var(--acacia-soft); }
+.ibx-av { width: 36px; height: 36px; border-radius: 50%; background: var(--fill-disabled); color: var(--stone); display: grid; place-items: center; font-weight: 600; font-size: 14px; }
+.ibx-item.is-waiting .ibx-av { background: var(--gold-soft); color: var(--gold-ink); }
+.ibx-main { display: grid; gap: 2px; min-width: 0; }
+.ibx-top { display: flex; align-items: center; gap: 8px; }
+.ibx-top strong { font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ibx-time { margin-left: auto; font-family: var(--font-mono); font-size: 12px; color: var(--stone); flex: none; }
+.ibx-item.is-waiting .ibx-time { color: var(--gold-ink); font-weight: 700; }
+.ibx-sub, .ibx-last { font-size: 13px; color: var(--stone); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ibx-tags { display: flex; gap: 8px; margin-top: 4px; flex-wrap: wrap; }
+.ibx-idea { display: inline-flex; color: var(--gold-ink); flex: none; }
+
+/* conversation pane */
+.ibx-convo { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-door); overflow: hidden; display: grid; }
+.ibx-convo-head { display: flex; align-items: center; gap: 12px; padding: 16px 20px; border-bottom: 1px solid var(--line); }
+.ibx-convo-head .ibx-av { width: 40px; height: 40px; }
+.ibx-who { display: grid; gap: 2px; min-width: 0; }
+.ibx-who strong { font-size: 17px; display: flex; align-items: center; gap: 8px; }
+.ibx-who span { font-size: 13px; color: var(--stone); }
+.ibx-early { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; background: var(--gold-soft); color: var(--gold-ink); border-radius: 6px; padding: 2px 8px; }
+.ibx-convo-head .ch-tag { margin-left: auto; }
+.ibx-offer { display: flex; align-items: center; gap: 12px; padding: 12px 20px; border-bottom: 1px solid var(--line); }
+.ibx-body { padding: 20px; display: grid; gap: 12px; min-height: 220px; align-content: end; background: var(--surface-2); }
+.ibx-reply { border-top: 1px solid var(--line); padding: 12px 20px 16px; display: grid; gap: 8px; }
+.ibx-reply textarea { font: inherit; font-size: 15px; min-height: 72px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); padding: 12px 12px; resize: vertical; color: var(--bark); background: var(--surface); }
+
+/* scheduled: the queue of lined-up sends */
+.ibx-up-bar { display: flex; align-items: center; gap: 8px; }
+.ibx-up-bar .muted { margin-left: auto; }
+.ibx-day { padding: 8px 16px; font-size: 13px; font-weight: 600; color: var(--stone); background: var(--surface-2); border-bottom: 1px solid var(--line); }
+.ibx-up { all: unset; box-sizing: border-box; cursor: pointer; display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--line); width: 100%; }
+.ibx-up:hover { background: var(--surface-2); }
+.ibx-up[aria-current="true"] { background: var(--acacia-soft); }
+.ibx-up .t { font-family: var(--font-mono); font-size: 12px; color: var(--stone); padding-top: 2px; }
+.ibx-up strong { font-size: 15px; }
+.ibx-up.is-cancelled strong { text-decoration: line-through; color: var(--stone); }
+.ibx-src { font-size: 12px; font-weight: 600; border-radius: 6px; padding: 1px 8px; background: var(--fill-disabled); color: var(--stone); justify-self: start; }
+.ibx-src.is-savannah { background: var(--gold-soft); color: var(--gold-ink); }
+.ibx-cx { font-size: 12px; font-weight: 600; border-radius: 6px; padding: 1px 8px; background: var(--danger-soft); color: var(--danger); }
+.ibx-read { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-door); display: grid; }
+.ibx-read-head { padding: 16px 20px; border-bottom: 1px solid var(--line); display: grid; gap: 8px; }
+.ibx-read-head .ibx-h { margin: 0; font-size: 18px; }
+.ibx-read-head p { margin: 0; font-size: 14px; color: var(--stone); }
+.ibx-read-text { margin: 0; padding: 20px; white-space: pre-wrap; line-height: 1.55; font-size: 15px; background: var(--surface-2); max-height: 340px; overflow-y: auto; }
+.ibx-read-acts { display: flex; align-items: center; gap: 12px; padding: 12px 20px 16px; border-top: 1px solid var(--line); flex-wrap: wrap; }
+.ibx-read-acts .muted { font-size: 13px; }
+.btn-cancel { color: var(--danger); }
+
+@media (max-width: 860px) {
+  .ibx-panes { grid-template-columns: minmax(0, 1fr); }
+  .ibx-head-end { margin-left: 0; }
+}
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<main class="mock">
+  <header class="mock-frame">
+    <h1 style="font-family: var(--font-display); font-size: 32px; margin: 0;">Inbox, refreshed (proposal)</h1>
+    <p class="mock-note">Two screens, using your real messages. <strong>Conversations</strong> and <strong>Scheduled</strong> become the page’s two views, side by side next to the title, each with its count. They’re no longer a tab squeezed in among the list filters. Everything else gets one place: how Savannah is working sits on one quiet line, the filters fit on two short rows, and the lightbulb sits next to the guest’s name. Nothing is removed, and every button still does what it does today.</p>
+  </header>
+
+  <!-- ============ 1. Conversations ============ -->
+  <section class="mock-frame" aria-labelledby="s1">
+    <h2 id="s1">1. Conversations</h2>
+    <div class="mock-screen">
+      <div class="ibx-head">
+        <h1>Inbox</h1>
+        <nav class="ibx-views" aria-label="Inbox views">
+          <a href="#s1" aria-current="page">Conversations <span class="ibx-n is-due" title="4 need a reply">4</span></a>
+          <a href="#s2">Scheduled <span class="ibx-n" title="35 lined up for the next 30 days">35</span></a>
+        </nav>
+        <div class="ibx-head-end">
+          <a class="ibx-link" href="#"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg>Automatic messages</a>
+        </div>
+      </div>
+      <div class="ibx-status" role="status">
+        <span class="mode-pill">Suggest mode: you approve every reply</span>
+        <span>Checked 1 min ago. <button>Check now</button></span>
+        <span>Learned from 266 conversations. <button>Learn again</button></span>
+      </div>
+
+      <div class="ibx-panes">
+        <div class="ibx-list">
+          <label class="search search-small"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input placeholder="Guest or home" aria-label="Search guest or home"></label>
+          <div class="ibx-row">
+            <div class="ibx-seg" role="group" aria-label="Show">
+              <button aria-pressed="true">Inbox</button>
+              <button aria-pressed="false">Archived <span class="ibx-n">260</span></button>
+            </div>
+            <button class="ibx-chip is-idea" aria-pressed="false" style="margin-left:auto" title="Stays where early check-in was possible">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z"/></svg>Early check-in 4
+            </button>
+          </div>
+          <div class="ibx-chips" role="group" aria-label="Filter by booking site">
+            <button class="ibx-chip" aria-pressed="true">All</button>
+            <button class="ibx-chip" aria-pressed="false">Airbnb</button>
+            <button class="ibx-chip" aria-pressed="false">Vrbo</button>
+            <button class="ibx-chip" aria-pressed="false">Direct website</button>
+          </div>
+          <ul class="ibx-items">
+            <li class="ibx-item is-open is-waiting">
+              <span class="ibx-av">P</span>
+              <span class="ibx-main">
+                <span class="ibx-top"><strong>Preston Pakola</strong><span class="ibx-idea" title="Eligible for early check-in"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z"/></svg></span><span class="ibx-time">Fri</span></span>
+                <span class="ibx-sub">The Craftsman House, Dec 9 to 11</span>
+                <span class="ibx-last">You: Hi Preston! This is Felipe, your host…</span>
+                <span class="ibx-tags"><span class="ch-tag ch-airbnb">Airbnb</span><span class="tag-wait">Needs reply</span></span>
+              </span>
+            </li>
+            <li class="ibx-item">
+              <span class="ibx-av">M</span>
+              <span class="ibx-main">
+                <span class="ibx-top"><strong>Melissa Perez</strong><span class="ibx-idea" title="Eligible for early check-in"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z"/></svg></span><span class="ibx-time">19h</span></span>
+                <span class="ibx-sub">The Craftsman House</span>
+                <span class="ibx-last">You: Hi Melissa! I hope you’re having…</span>
+                <span class="ibx-tags"><span class="ch-tag ch-airbnb">Airbnb</span></span>
+              </span>
+            </li>
+            <li class="ibx-item">
+              <span class="ibx-av">C</span>
+              <span class="ibx-main">
+                <span class="ibx-top"><strong>Cathy Butti</strong><span class="ibx-idea" title="Eligible for early check-in"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z"/></svg></span><span class="ibx-time">28h</span></span>
+                <span class="ibx-sub">Charming Cottage</span>
+                <span class="ibx-last">You: Hi Cathy! Thanks for booking with us…</span>
+                <span class="ibx-tags"><span class="ch-tag ch-airbnb">Airbnb</span><span class="tag-sched">Early check-in offer, Sat Jan 30</span></span>
+              </span>
+            </li>
+            <li class="ibx-item">
+              <span class="ibx-av">H</span>
+              <span class="ibx-main">
+                <span class="ibx-top"><strong>Heather Echevarria</strong><span class="ibx-time">Fri</span></span>
+                <span class="ibx-sub">The Craftsman House</span>
+                <span class="ibx-last">You: Thank you for understanding…</span>
+                <span class="ibx-tags"><span class="ch-tag ch-airbnb">Airbnb</span></span>
+              </span>
+            </li>
+          </ul>
+        </div>
+
+        <article class="ibx-convo">
+          <header class="ibx-convo-head">
+            <span class="ibx-av">P</span>
+            <div class="ibx-who">
+              <strong>Preston Pakola <span class="ibx-early"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z"/></svg>Early check-in possible</span></strong>
+              <span>The Craftsman House, Dec 9 to Dec 11</span>
+            </div>
+            <span class="ch-tag ch-airbnb">Airbnb</span>
+            <button class="btn btn-small">Move to inbox</button>
+          </header>
+          <div class="ibx-offer">
+            <button class="sched-offer-use" style="background: var(--gold-soft); color: var(--gold-ink); border-color: transparent;">Offer early check-in</button>
+            <button class="link-btn">Don’t offer</button>
+          </div>
+          <div class="ibx-body">
+            <p class="bubble bubble-you">Hi Preston! This is Felipe, your host for your upcoming stay at The Craftsman House. Here are your check-in instructions…</p>
+          </div>
+          <div class="ibx-reply">
+            <textarea aria-label="Reply to Preston Pakola" placeholder="Write to Preston…"></textarea>
+            <div class="btn-row"><button class="btn btn-send">Send on Airbnb</button></div>
+          </div>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 2. Scheduled ============ -->
+  <section class="mock-frame" aria-labelledby="s2">
+    <h2 id="s2">2. Scheduled</h2>
+    <p class="mock-note">Same layout as Conversations: the list of what’s lined up on the left, and the one you pick on the right with its full text and a Cancel button. That’s the same move as opening a conversation, so nothing new to learn.</p>
+    <div class="mock-screen">
+      <div class="ibx-head">
+        <h1>Inbox</h1>
+        <nav class="ibx-views" aria-label="Inbox views">
+          <a href="#s1">Conversations <span class="ibx-n is-due">4</span></a>
+          <a href="#s2" aria-current="page">Scheduled <span class="ibx-n">35</span></a>
+        </nav>
+        <div class="ibx-head-end">
+          <a class="ibx-link" href="#"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg>Automatic messages</a>
+        </div>
+      </div>
+      <div class="ibx-status" role="status">
+        <span class="mode-pill">Suggest mode: you approve every reply</span>
+        <span>Checked 1 min ago. <button>Check now</button></span>
+        <span>Learned from 266 conversations. <button>Learn again</button></span>
+      </div>
+
+      <div class="ibx-panes">
+        <div class="ibx-list">
+          <div class="ibx-up-bar">
+            <div class="ibx-seg" role="group" aria-label="Sent by">
+              <button aria-pressed="true">All</button>
+              <button aria-pressed="false">Hospitable</button>
+              <button aria-pressed="false">Savannah</button>
+            </div>
+            <button class="btn btn-small" style="margin-left:auto">Refresh</button>
+          </div>
+          <div class="ibx-items" role="list">
+            <div class="ibx-day">Monday, Dec 7</div>
+            <button class="ibx-up" role="listitem"><span class="t">11:00 AM</span><span class="ibx-main"><strong>Check-out instructions</strong><span class="ibx-sub">Jacen Ohlmeier, Charming Cottage</span><span class="ibx-src">Hospitable</span></span></button>
+            <button class="ibx-up" role="listitem" aria-current="true"><span class="t">3:00 PM</span><span class="ibx-main"><strong>Check-in Instructions Cottage House</strong><span class="ibx-sub">Zion Fray, Charming Cottage</span><span class="ibx-src">Hospitable</span></span></button>
+            <button class="ibx-up" role="listitem"><span class="t">3:00 PM</span><span class="ibx-main"><strong>Check-in instructions</strong><span class="ibx-sub">Heather Echevarria, The Craftsman House</span><span class="ibx-src">Hospitable</span></span></button>
+            <div class="ibx-day">Wednesday, Dec 9</div>
+            <button class="ibx-up is-cancelled" role="listitem"><span class="t">11:00 AM</span><span class="ibx-main"><strong>Review request</strong><span class="ibx-sub">Melissa Perez, The Craftsman House</span><span class="ibx-tags"><span class="ibx-src">Hospitable</span><span class="ibx-cx">Cancelled</span></span></span></button>
+            <button class="ibx-up" role="listitem"><span class="t">6:00 PM</span><span class="ibx-main"><strong>Restaurant Recommendations</strong><span class="ibx-sub">Preston Pakola, The Craftsman House</span><span class="ibx-src">Hospitable</span></span></button>
+          </div>
+        </div>
+
+        <article class="ibx-read" aria-label="Check-in Instructions Cottage House">
+          <div class="ibx-read-head">
+            <h2 class="ibx-h">Check-in Instructions Cottage House</h2>
+            <p>Goes out Monday, Dec 7 at 3:00 PM to <a href="#">Zion Fray</a>, Charming Cottage. Sent by Hospitable.</p>
+          </div>
+          <p class="ibx-read-text">Hi Zion!
+
+This is Felipe, your host for your upcoming stay at Charming Cottage | Prime Location | Garage | 1BD!
+Here are your check-in instructions:
+
+Check-in: Friday, December 11 at 3:00 PM (unless we agreed otherwise).
+…</p>
+          <div class="ibx-read-acts">
+            <button class="btn btn-small btn-cancel">Cancel this message</button>
+            <a class="ibx-link" href="#">Open conversation</a>
+            <span class="muted">Cancelled messages stay in the list so you can restore them.</span>
+          </div>
+        </article>
+      </div>
+    </div>
+  </section>
+</main>
+</body>
+</html>
