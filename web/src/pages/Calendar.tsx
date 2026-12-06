@@ -3,6 +3,9 @@ import { Link } from 'react-router-dom'
 import { BedDouble, ChevronLeft, ChevronRight, CircleAlert, LogIn, LogOut, MessageCircle, Moon, RefreshCw, Sparkles, Users, X } from 'lucide-react'
 import { api, ApiError, money, platformName, timeAgo, type CalendarData, type Stay } from '../api'
 
+/** "The Craftsman House | Prime Location | 4BD" shows as "The Craftsman House" (full name on hover). */
+const shortHome = (h: string) => h.split('|')[0].trim()
+
 // ---------- dates as plain day numbers (no time zones, no daylight-saving surprises) ----------
 
 const DAY = 864e5
@@ -111,7 +114,7 @@ function HomeCards({ data, onPick }: { data: CalendarData; onPick: (s: Stay) => 
         return (
           <article key={home} className={`home-card ${busy ? 'is-busy' : 'is-free'}`}>
             <header>
-              <h2>{home}</h2>
+              <h2 title={home}>{shortHome(home)}</h2>
               <span className={`home-state ${busy ? 'home-state-busy' : ''}`}>
                 {busy ? <><BedDouble size={15} aria-hidden="true" /> Guest staying</> : 'Empty tonight'}
               </span>
@@ -214,7 +217,7 @@ function MonthTimeline({ data, picked, onPick }: { data: CalendarData; picked: S
 
           {data.homes.map((home) => (
             <div key={home} className="tl-row">
-              <div className="tl-home">{home}</div>
+              <div className="tl-home" title={home}>{shortHome(home)}</div>
               <div className="tl-track">
                 {dayList.map((d) => (
                   <span key={d.n} className={`tl-cell ${d.weekend ? 'is-weekend' : ''} ${d.n === todayN ? 'is-today' : ''} ${d.n < todayN ? 'is-past' : ''}`} />
