@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Check, CircleAlert, CircleCheck, Clock, History, Lightbulb, Link2, Pencil, Undo2, X, UserRound, CreditCard, Landmark, RefreshCw, Scale, Search, Settings2, Sparkles, Split, Wand2, Zap } from 'lucide-react'
+import { Check, CircleAlert, CircleCheck, Clock, HardHat, History, Lightbulb, Link2, Pencil, Undo2, X, UserRound, CreditCard, Landmark, RefreshCw, Scale, Search, Settings2, Sparkles, Split, Wand2, Zap } from 'lucide-react'
 import {
   api, ApiError, money, shortDate, timeAgo, type BalanceCheck, type BooksSummary, type LedgerAccount, type Txn,
   type RuleMode,
@@ -44,6 +44,7 @@ export default function Books() {
         <h1 className="display">Books</h1>
         <div className="btn-row">
           <Link to="/books/accounts" className="btn btn-small"><Scale size={16} aria-hidden="true" /> Accounts</Link>
+          <Link to="/books/contractors" className="btn btn-small"><HardHat size={16} aria-hidden="true" /> Contractors</Link>
           <Link to="/books/setup" className="btn btn-small"><Settings2 size={16} aria-hidden="true" /> Setup</Link>
         </div>
       </header>

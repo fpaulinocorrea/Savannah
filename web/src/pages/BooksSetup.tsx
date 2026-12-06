@@ -57,7 +57,7 @@ function FilesPanel({ files, onChange }: { files: { folder: string; files: Impor
               <FileSpreadsheet size={18} aria-hidden="true" />
               <span>{f.name}</span>
               <span className={`file-kind kind-${f.kind || 'none'}`}>
-                {f.kind === 'accounts' ? 'Account List' : f.kind === 'transactions' ? 'Transactions' : f.kind === 'journal' ? 'Journal' : 'Not recognized'}
+                {f.kind === 'accounts' ? 'Account List' : f.kind === 'transactions' ? 'Transactions' : f.kind === 'journal' ? 'Journal' : f.kind === 'vendors' ? 'Vendor list' : 'Not recognized'}
               </span>
             </li>
           ))}

@@ -260,13 +260,15 @@ def save_transactions(db: Session, parsed: list[dict]) -> dict:
 
 
 def guess_kind(path: Path) -> str:
-    """Peek at a file to label it in the screen: 'accounts', 'transactions' or ''."""
+    """Peek at a file to label it in the screen: 'accounts', 'transactions', 'journal', 'vendors' or ''."""
     try:
         rows = read_rows(path)[:40]
     except Exception:
         return ""
     for row in rows:
         names = set(_norm(c) for c in row)
+        if "vendor" in names and names & {"tax id", "track 1099"}:
+            return "vendors"
         if names & DATE_NAMES and {"debit", "credit"} <= names and "split" not in names and "amount" not in names:
             return "journal"
         if names & DATE_NAMES and names & AMOUNT_NAMES:

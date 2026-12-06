@@ -9,7 +9,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 from sqlmodel import Session, select
 
-from . import VERSION, accounts_api, books_api, calendar_api, escrow, config, conversations, drafting, hooks, plaid, reports_api, scheduled, sync
+from . import VERSION, accounts_api, books_api, contractors, calendar_api, escrow, config, conversations, drafting, hooks, plaid, reports_api, scheduled, sync
 from .auth import (
     COOKIE,
     MIN_PASSWORD,
@@ -38,6 +38,7 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(title="Savannah", version=VERSION, lifespan=lifespan, docs_url=None, redoc_url=None)
 app.include_router(books_api.router)
+app.include_router(contractors.router)
 app.include_router(accounts_api.router)
 app.include_router(escrow.router)
 app.include_router(reports_api.router)

@@ -9,6 +9,7 @@ import Guests from './pages/Guests'
 import Books from './pages/Books'
 import BooksSetup from './pages/BooksSetup'
 import Accounts from './pages/Accounts'
+import Contractors from './pages/Contractors'
 import Settings from './pages/Settings'
 import Reports from './pages/Reports'
 import Calendar from './pages/Calendar'
@@ -59,6 +60,7 @@ export default function App() {
         <Route path="/books" element={<Books />} />
         <Route path="/books/setup" element={<BooksSetup />} />
         <Route path="/books/accounts" element={<Accounts />} />
+        <Route path="/books/contractors" element={<Contractors />} />
         <Route path="/reports" element={<Reports />} />
         <Route path="/settings/*" element={<Settings onSignOut={refresh} />} />
         <Route path="*" element={<Navigate to="/" replace />} />

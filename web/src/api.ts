@@ -127,7 +127,7 @@ export type NewChartAccount = {
   name: string; type_key: string; parent_id: number | null; description: string; opening_cents: number | null; opening_date: string
 }
 export type ChartChange = { name?: string; parent_id?: number | null; move?: boolean; type_key?: string; description?: string; active?: boolean }
-export type ImportFile = { name: string; size: number; kind: '' | 'accounts' | 'transactions' | 'journal' }
+export type ImportFile = { name: string; size: number; kind: '' | 'accounts' | 'transactions' | 'journal' | 'vendors' }
 export type JournalPreview = {
   blocks: number; splits_filled: number; splits_still_missing: number; journal_entries: number
   unknown_accounts: string[]; pl_effect: { name: string; cents: number; label: string }[]
@@ -214,6 +214,23 @@ export type Detail = {
   count: number; total_cents: number
   items: { id: number; date: string; description: string; account: string; source: string; cents: number }[]
 }
+export type Contractor = {
+  id: number; name: string; company: string; email: string; phone: string
+  street: string; city: string; state: string; zip: string
+  tax_last4: string; tin_type: '' | 'SSN' | 'EIN'; qb_name: string; qb_track_1099: boolean; notes: string
+  w9_missing: string[]; total_cents: number; card_cents: number; count: number; needs_1099: boolean; near: boolean
+  aliases: { id: number; text: string }[]
+}
+export type PossibleContractor = { key: string; label: string; company: string; total_cents: number; count: number; last: string; sample: string }
+export type ContractorsOverview = {
+  year: number; years: number[]; threshold_cents: number; contractors: Contractor[]
+  possible: PossibleContractor[]; ignored: { id: number; name: string }[]; has_import: boolean
+}
+export type ContractorPayment = {
+  id: number; date: string; description: string; amount_cents: number; method: 'zelle' | 'check' | 'bank' | 'card'
+  counts: boolean; skipped: boolean; account: string; category: string
+}
+export type ContractorFields = Partial<Pick<Contractor, 'name' | 'company' | 'email' | 'phone' | 'street' | 'city' | 'state' | 'zip' | 'notes'>> & { tax_id?: string }
 export type BalanceCheck = {
   bank_account_id: string; name: string; card: boolean; ledger_name: string
   chase_cents: number; savannah_cents: number; difference_cents: number; matches: boolean
@@ -379,6 +396,17 @@ export const api = {
     ),
   setCategory: (id: number, category_id: number, always = false, match = '', mode: RuleMode = 'auto') =>
     request<{ ok: boolean; also_sorted: number }>('POST', `/books/transactions/${id}/category`, { category_id, always, match, mode }),
+  contractors: (year: number) => request<ContractorsOverview>('GET', `/contractors?year=${year}`),
+  contractorPayments: (id: number, year: number) => request<ContractorPayment[]>('GET', `/contractors/${id}/payments?year=${year}`),
+  addContractor: (f: ContractorFields) => request<{ id: number }>('POST', '/contractors', f),
+  editContractor: (id: number, f: ContractorFields) => request('PATCH', `/contractors/${id}`, f),
+  removeContractor: (id: number) => request('DELETE', `/contractors/${id}`),
+  restoreContractor: (id: number) => request('POST', `/contractors/${id}/restore`),
+  addAlias: (id: number, text: string) => request('POST', `/contractors/${id}/aliases`, { text }),
+  removeAlias: (id: number, aid: number) => request('DELETE', `/contractors/${id}/aliases/${aid}`),
+  sortPossible: (key: string, action: 'add' | 'merge' | 'ignore', into?: number) => request('POST', '/contractors/possible', { key, action, into }),
+  skipPayment: (txn: number, skip: boolean) => request('POST', `/contractors/payments/${txn}/skip`, { skip }),
+  importVendors: (file: string) => request<{ added: number; updated: number; tracked: number }>('POST', '/contractors/import', { file }),
   backToReview: (id: number) => request<{ ok: boolean }>('POST', `/books/transactions/${id}/review`),
   setRuleMode: (id: number, mode: RuleMode) => request<{ ok: boolean; filed: number }>('POST', `/books/rules/${id}/mode`, { mode }),
   rules: () => request<Rule[]>('GET', '/books/rules'),
