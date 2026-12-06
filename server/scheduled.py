@@ -20,6 +20,7 @@ Safety, checked right before anything leaves:
 Routes: /api/scheduled/...
 """
 
+import asyncio
 import json
 import logging
 import re
@@ -1197,6 +1198,145 @@ async def hospitable_schedule(home: str, db: Session = Depends(require_login)):
     out = {"ok": not err, "counts": counts, "rows": sorted(rows, key=lambda r: r["due_at"]), "error": err}
     _hosp_cache[home] = (datetime.now(), out)
     return out
+
+
+# ---------- everything lined up, for the inbox's Scheduled tab ----------
+
+_upcoming_cache: dict[str, tuple[datetime, list[dict]]] = {}
+UPCOMING_DAYS = 30
+
+
+def _local_iso(when: str) -> str:
+    """Hospitable's '2026-12-09T18:00:00-07:00' as the home's own clock time '2026-12-09T18:00'."""
+    return (when or "")[:16]
+
+
+@router.get("/api/scheduled/upcoming")
+async def upcoming(refresh: bool = False, db: Session = Depends(require_login)):
+    """Every message lined up to go out in the next 30 days: Hospitable's own and Savannah's automatic ones.
+    Cancelled ones stay in the list (marked) so they can be restored."""
+    from . import calendar_api
+    from .hospitable import Hospitable, HospitableError
+
+    token = get_setting(db, "hospitable_token")
+    if not token:
+        return {"ok": False, "items": [], "error": "Connect Hospitable in Settings first."}
+    cal = await calendar_api.stays_for_scheduler(token)
+    if not cal:
+        return {"ok": False, "items": [], "error": "Couldn't read your bookings."}
+    now = datetime.now()
+    today = date.today().isoformat()
+    until = (now + timedelta(days=UPCOMING_DAYS)).isoformat(timespec="minutes")
+    stays = [s for s in _stays(cal) if s["departure"][:10] >= today and s.get("kind", "stay") == "stay"]
+    items: list[dict] = []
+    err = ""
+
+    # Hospitable's own (cached 10 minutes per stay; Refresh asks again)
+    try:
+        async with Hospitable(token) as api:
+            gate = asyncio.Semaphore(5)
+
+            async def one(s: dict) -> list[dict]:
+                hit = _upcoming_cache.get(s["id"])
+                if hit and not refresh and now - hit[0] < timedelta(minutes=10):
+                    return hit[1]
+                async with gate:
+                    msgs = [m for m in await api.scheduled_messages(s["id"]) if isinstance(m, dict)]
+                _upcoming_cache[s["id"]] = (now, msgs)
+                return msgs
+
+            for s, msgs in zip(stays, await asyncio.gather(*(one(s) for s in stays))):
+                for m in msgs:
+                    when = _local_iso(str(m.get("scheduled_for") or ""))
+                    if m.get("sent_at") or not when or when < now.isoformat(timespec="minutes") or when > until:
+                        continue
+                    items.append({
+                        "source": "hospitable", "id": str(m.get("id") or ""), "title": str(m.get("title") or "Hospitable message"),
+                        "text": str(m.get("message") or ""), "due_at": when, "cancelled": bool(m.get("cancelled_at")),
+                        "reservation_id": s["id"], "guest_name": s.get("guest_name", ""), "property_name": s.get("property_name", ""),
+                        "arrival": s.get("arrival", ""), "departure": s.get("departure", ""), "mode": "auto",
+                    })
+    except HospitableError as e:
+        err = str(e)
+
+    # Savannah's automatic ones (Suggest-mode offers aren't sends: they show as "Offer it" in the conversation)
+    rows = {x.key: x for x in db.exec(select(ScheduledSend)).all()}
+    ctx = {"changes": _jl(get_setting(db, "sched_changes") or "", {}), "history": {}, "leads": []}
+    host = get_setting(db, "owner_name") or ""
+    cin, cout = checkin_time(db), checkout_time(db)
+    for p in plan(db, stays, now, ctx):
+        r, s, due = p["rule"], p["stay"], p["due"]
+        if r.mode != "auto" or due <= now or due.isoformat(timespec="minutes") > until:
+            continue
+        key = send_key(r.id, s["id"], p["suffix"])
+        row = rows.get(key)
+        if row and row.status != "skipped":
+            continue
+        text = ""
+        if r.kind != "ai":
+            text, _missing = render_full(r.body, values_for(s, host, cin, cout, db))
+        items.append({
+            "source": "savannah", "id": key, "rule_id": r.id, "title": r.name,
+            "text": text or "Claude writes this one when it's due.", "due_at": due.isoformat(timespec="minutes"),
+            "cancelled": bool(row and row.status == "skipped"),
+            "reservation_id": s["id"], "guest_name": s.get("guest_name", ""), "property_name": s.get("property_name", ""),
+            "arrival": s.get("arrival", ""), "departure": s.get("departure", ""), "mode": r.mode,
+        })
+    items.sort(key=lambda i: i["due_at"])
+    return {"ok": not err, "items": items, "error": err}
+
+
+class UpcomingAct(BaseModel):
+    source: str  # hospitable | savannah
+    id: str  # Hospitable's message id, or Savannah's send key
+    reservation_id: str
+    rule_id: int = 0
+
+
+async def _upcoming_act(body: UpcomingAct, db: Session, cancel: bool) -> dict:
+    from .hospitable import Hospitable, HospitableAuthError, HospitableError
+
+    if body.source == "hospitable":
+        token = get_setting(db, "hospitable_token")
+        if not token:
+            raise HTTPException(409, "Connect Hospitable in Settings first.")
+        try:
+            async with Hospitable(token) as api:
+                await (api.cancel_scheduled(body.id) if cancel else api.restore_scheduled(body.id))
+        except HospitableAuthError:
+            raise HTTPException(403, "Hospitable didn't allow it. Your access key may be read-only for messages: "
+                                     "make one with write access in Hospitable and paste it in Settings → Connections.")
+        except HospitableError as e:
+            raise HTTPException(502, str(e))
+        _upcoming_cache.pop(body.reservation_id, None)
+        _hosp_cache.clear()
+        return {"ok": True}
+    if body.source != "savannah" or not body.id.startswith(f"{body.rule_id}:{body.reservation_id}"):
+        raise HTTPException(422, "That message doesn't belong to this stay.")
+    row = db.exec(select(ScheduledSend).where(ScheduledSend.key == body.id)).first()
+    if cancel:
+        if row is None:
+            handled(HandledBody(key=body.id, rule_id=body.rule_id, reservation_id=body.reservation_id, status="skipped"), db)
+            row = db.exec(select(ScheduledSend).where(ScheduledSend.key == body.id)).first()
+            row.notes = "Cancelled by you from the inbox."
+        elif row.status in ("waiting", "error"):
+            row.status = "skipped"
+        db.add(row)
+        db.commit()
+    elif row is not None and row.status == "skipped":
+        db.delete(row)  # lined up again; the planner sends it when it's due
+        db.commit()
+    return {"ok": True}
+
+
+@router.post("/api/scheduled/upcoming/cancel")
+async def upcoming_cancel(body: UpcomingAct, db: Session = Depends(require_login)):
+    return await _upcoming_act(body, db, True)
+
+
+@router.post("/api/scheduled/upcoming/restore")
+async def upcoming_restore(body: UpcomingAct, db: Session = Depends(require_login)):
+    return await _upcoming_act(body, db, False)
 
 
 # ---------- per-home fields ----------

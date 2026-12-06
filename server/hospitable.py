@@ -126,6 +126,13 @@ class Hospitable:
         data = await self._request("GET", f"/reservations/{reservation_id}/scheduled-messages")
         return data.get("data") or []
 
+    async def cancel_scheduled(self, message_id: str) -> None:
+        """Stop one of Hospitable's own lined-up messages (it can be restored)."""
+        await self._request("DELETE", f"/scheduled-messages/{message_id}")
+
+    async def restore_scheduled(self, message_id: str) -> None:
+        await self._request("POST", f"/scheduled-messages/{message_id}/restore")
+
     async def smartlock_code(self, reservation_id: str) -> str:
         """The stay's door code from Hospitable's smart-lock integration, or "" if it has none."""
         for path, params in ((f"/reservations/{reservation_id}", {"include": "smartlock_code"}),

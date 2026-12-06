@@ -58,6 +58,11 @@ export type SchedBrief = { state: 'planned' | 'waiting' | 'error' | 'sent'; name
 export type SchedStatus = SchedBrief & { send_id: number | null; text: string; error: string; rule_id?: number; key?: string; ready?: SchedReady[] }
 /** A message you can put in your reply now: one waiting for you, or an early check-in offer the stay qualifies for. */
 export type SchedReady = { key: string; rule_id: number; name: string; early_checkin: boolean; state: SchedBrief['state']; send_id: number | null }
+/** A message lined up to go out: Hospitable's own, or one of Savannah's automatic messages. */
+export type UpcomingMsg = {
+  source: 'hospitable' | 'savannah'; id: string; rule_id?: number; title: string; text: string; due_at: string; cancelled: boolean
+  reservation_id: string; guest_name: string; property_name: string; arrival: string; departure: string; mode: 'auto' | 'suggest'
+}
 export type ConvoAction = 'archive' | 'unarchive' | 'replied' | 'unreplied'
 export type Conversation = {
   reservation: { id: string; guest_name: string; property_name: string; platform: string; arrival: string; departure: string; status: string; kind?: 'stay' | 'inquiry'; photo?: string }
@@ -342,6 +347,9 @@ export const api = {
     request<{ text: string; notes: string }>('POST', '/scheduled/compose', { key: r.key, rule_id: r.rule_id, reservation_id }),
   schedHandled: (r: SchedReady, reservation_id: string, status: 'sent' | 'skipped', text = '') =>
     request('POST', '/scheduled/handled', { key: r.key, rule_id: r.rule_id, reservation_id, status, text }),
+  lined: (refresh = false) => request<{ ok: boolean; items: UpcomingMsg[]; error: string }>('GET', `/scheduled/upcoming${refresh ? '?refresh=true' : ''}`),
+  upcomingAct: (m: UpcomingMsg, action: 'cancel' | 'restore') =>
+    request('POST', `/scheduled/upcoming/${action}`, { source: m.source, id: m.id, reservation_id: m.reservation_id, rule_id: m.rule_id ?? 0 }),
   schedSkip: (id: number) => request('POST', `/scheduled/sends/${id}/skip`),
 
   books: () => request<BooksSummary>('GET', '/books/summary'),
