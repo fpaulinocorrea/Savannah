@@ -248,24 +248,39 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   return data as T
 }
 
-export type SchedTrigger = { timing: string; amount: number; unit: 'hours' | 'days'; at: string; condition: string }
+export type SchedTrigger = {
+  timing: string; amount: number; unit: 'minutes' | 'hours' | 'days'; at: string; condition: string; weekday?: number
+}
+export type SchedAi = { instructions: string; tone: string; max_words: number; must: string[]; never: string[]; fallback: 'hold' | 'template' }
 export type SchedRule = {
   id: number; name: string; body: string; triggers: SchedTrigger[]; early_checkin: boolean
   homes: string[]; mode: 'auto' | 'suggest'; active: boolean
+  kind?: 'template' | 'ai'; ai?: Partial<SchedAi>; images?: string[]
+  hospitable?: { title?: string; match?: string[] }; switch?: { previewed?: boolean; hosp_off?: boolean }
+  note?: string; group?: string; needs_text?: boolean
 }
 export type SchedSend = {
   id: number; rule_id: number; rule_name: string; reservation_id: string; guest_name: string; property_name: string
   arrival: string; departure: string; due_at: string | null; text: string; status: 'waiting' | 'sent' | 'skipped' | 'error'
-  error: string; sent_at: string | null
+  error: string; sent_at: string | null; notes?: string; target?: string
 }
 export type SchedUpcoming = {
-  rule_id: number; rule_name: string; trigger: number; mode: 'auto' | 'suggest'; due_at: string
+  rule_id: number; rule_name: string; trigger: number; mode: 'auto' | 'suggest'; due_at: string; kind?: string
   guest_name: string; property_name: string; arrival: string; departure: string
 }
+export type SchedStay = { id: string; guest_name: string; property_name: string; arrival: string; departure: string }
 export type ScheduledInfo = {
   rules: SchedRule[]; waiting: SchedSend[]; recent: SchedSend[]; upcoming: SchedUpcoming[]; homes: string[]
   checkin_time: string; checkout_time: string; timings: Record<string, string>; conditions: Record<string, string>
+  stays?: SchedStay[]; groups?: { key: string; label: string }[]; fields?: Record<string, string>; weekdays?: string[]
 }
+export type Property = {
+  id: string; home: string; short_name: string; picture: string; city: string; state: string; address: string
+  bedrooms: number | null; checkin: string; checkout: string
+  messages_on: number; messages_off: number; to_switch: number
+}
+export type HomeField = { key: string; label: string; value: string }
+export type HospSchedule = { ok: boolean; counts: Record<string, number>; rows: { title: string; due_at: string; guest_name: string; reservation_id: string }[]; error: string }
 export type SchedRuleBody = Omit<SchedRule, 'id'>
 
 export const api = {
@@ -308,8 +323,17 @@ export const api = {
   saveSchedRule: (id: number, b: SchedRuleBody) => request<SchedRule>('PUT', `/scheduled/rules/${id}`, b),
   deleteSchedRule: (id: number) => request('DELETE', `/scheduled/rules/${id}`),
   schedTimes: (checkin_time: string, checkout_time: string) => request('POST', '/scheduled/times', { checkin_time, checkout_time }),
-  schedPreview: (body: string) => request<{ text: string }>('POST', '/scheduled/preview', { body }),
-  schedSend: (id: number, text: string) => request('POST', `/scheduled/sends/${id}/send`, { text }),
+  schedPreview: (body: string, reservation_id = '', home = '') =>
+    request<{ text: string; missing: string[]; later: string[]; sample: boolean; stay: Partial<SchedStay> }>('POST', '/scheduled/preview', { body, reservation_id, home }),
+  schedSend: (id: number, text: string, force = false) => request('POST', `/scheduled/sends/${id}/send`, { text, force }),
+  schedActive: (id: number, active: boolean) => request<SchedRule>('POST', `/scheduled/rules/${id}/active`, { active }),
+  schedSwitch: (id: number, previewed: boolean, hosp_off: boolean) => request<SchedRule>('POST', `/scheduled/rules/${id}/switch`, { previewed, hosp_off }),
+  aiSample: (ai: SchedAi, reservation_id: string) => request<{ text: string; ok: boolean; checks: string }>('POST', '/scheduled/ai-sample', { ai, reservation_id }),
+  hospSchedule: (home: string) => request<HospSchedule>('GET', `/scheduled/hospitable?home=${encodeURIComponent(home)}`),
+  homeFields: (home: string) => request<{ home: string; fields: HomeField[] }>('GET', `/scheduled/home-fields?home=${encodeURIComponent(home)}`),
+  saveHomeFields: (home: string, fields: { label: string; value: string; key?: string }[]) =>
+    request<{ home: string; fields: HomeField[] }>('PUT', '/scheduled/home-fields', { home, fields }),
+  properties: (refresh = false) => request<{ properties: Property[]; error: string }>('GET', `/properties${refresh ? '?refresh=true' : ''}`),
   schedSkip: (id: number) => request('POST', `/scheduled/sends/${id}/skip`),
 
   books: () => request<BooksSummary>('GET', '/books/summary'),

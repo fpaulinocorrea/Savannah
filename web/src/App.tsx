@@ -12,7 +12,6 @@ import Accounts from './pages/Accounts'
 import Settings from './pages/Settings'
 import Reports from './pages/Reports'
 import Calendar from './pages/Calendar'
-import Scheduled from './pages/Scheduled'
 import Apps from './pages/Apps'
 
 export default function App() {
@@ -55,13 +54,13 @@ export default function App() {
         <Route path="/apps" element={<Apps />} />
         <Route path="/guests" element={<Guests />} />
         <Route path="/guests/:id" element={<Guests />} />
-        <Route path="/scheduled" element={<Scheduled />} />
+        <Route path="/scheduled" element={<Navigate to="/settings/properties" replace />} />
         <Route path="/calendar" element={<Calendar />} />
         <Route path="/books" element={<Books />} />
         <Route path="/books/setup" element={<BooksSetup />} />
         <Route path="/books/accounts" element={<Accounts />} />
         <Route path="/reports" element={<Reports />} />
-        <Route path="/settings" element={<Settings onSignOut={refresh} />} />
+        <Route path="/settings/*" element={<Settings onSignOut={refresh} />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </Shell>

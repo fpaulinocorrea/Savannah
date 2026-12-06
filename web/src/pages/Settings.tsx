@@ -1,8 +1,12 @@
 import { useEffect, useState, type FormEvent } from 'react'
+import { NavLink, Route, Routes } from 'react-router-dom'
 import QRCode from 'qrcode'
 import { Check, Copy, FolderOpen, KeyRound, LogOut, Smartphone, Zap } from 'lucide-react'
 import { api, ApiError, timeAgo, type HooksInfo, type SystemInfo } from '../api'
 import Connections from '../components/Connections'
+import Properties from './Properties'
+import PropertyHome from './PropertyHome'
+import MessageEditor from './MessageEditor'
 
 export default function Settings({ onSignOut }: { onSignOut: () => void }) {
   const [info, setInfo] = useState<SystemInfo | null>(null)
@@ -27,22 +31,16 @@ export default function Settings({ onSignOut }: { onSignOut: () => void }) {
     onSignOut()
   }
 
-  return (
-    <div className="settings">
-      <h1 className="display">Settings</h1>
+  const general = (
+    <>
       {loadError && <p className="error" role="alert">{loadError}</p>}
-
-      <Connections />
-
-      <InstantAlerts />
-
       <section className="panel panel-phone">
         <h2><Smartphone size={20} aria-hidden="true" /> Open on your phone</h2>
         {info && info.phone_urls.length > 0 ? (
           <div className="phone">
             {qr && <img src={qr} alt={`QR code for ${info.phone_urls[0]}`} width={180} height={180} />}
             <div>
-              <p>Point your phone's camera at the code, or type:</p>
+              <p>Point your phone’s camera at the code, or type:</p>
               <p className="url">{info.phone_urls[0]}</p>
               <p className="muted small">Your phone must be on the same Wi-Fi as this computer.</p>
             </div>
@@ -66,7 +64,31 @@ export default function Settings({ onSignOut }: { onSignOut: () => void }) {
         </button>
         {info && <p className="muted small">Savannah version {info.version}</p>}
       </section>
-    </div>
+    </>
+  )
+
+  return (
+    <Routes>
+      <Route path="properties/:homeId" element={<PropertyHome />} />
+      <Route path="properties/:homeId/messages/:ruleId" element={<MessageEditor />} />
+      <Route path="*" element={
+        <div className="settings">
+          <div className="set-head">
+            <h1 className="display">Settings</h1>
+            <nav className="tabs set-tabs" aria-label="Settings sections">
+              <NavLink to="/settings" end className={({ isActive }) => (isActive ? 'is-on' : '')}>General</NavLink>
+              <NavLink to="/settings/connections" className={({ isActive }) => (isActive ? 'is-on' : '')}>Connections</NavLink>
+              <NavLink to="/settings/properties" className={({ isActive }) => (isActive ? 'is-on' : '')}>Properties</NavLink>
+            </nav>
+          </div>
+          <Routes>
+            <Route index element={general} />
+            <Route path="connections" element={<><Connections /><InstantAlerts /></>} />
+            <Route path="properties" element={<Properties />} />
+          </Routes>
+        </div>
+      } />
+    </Routes>
   )
 }
 
@@ -167,7 +189,7 @@ function InstantAlerts() {
           <li>
             <span className="hook-num">2</span>
             <div className="hook-link">
-              <span className="muted small">Paste this link in Hospitable → Apps → Webhooks (message events). Keep it private.</span>
+              <span className="muted small">Paste this link in Hospitable → Apps → Webhooks. Tick message and reservation events. Keep it private.</span>
               <div className="hook-copy">
                 <code className="path">{info.link}</code>
                 <button className="btn btn-small" onClick={copy}>{copied ? <Check size={16} aria-hidden="true" /> : <Copy size={16} aria-hidden="true" />} {copied ? 'Copied' : 'Copy'}</button>
