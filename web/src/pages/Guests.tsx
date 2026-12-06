@@ -1,20 +1,26 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
-import { AlarmClock, Archive, DoorOpen, Lightbulb, ArchiveRestore, CalendarClock, ArrowLeft, Check, CheckCheck, CircleAlert, MessageCircle, RefreshCw, Search, Send, Sparkles, Undo2 } from 'lucide-react'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { AlarmClock, Archive, DoorOpen, Lightbulb, ArchiveRestore, CalendarClock, Settings2, ArrowLeft, Check, CheckCheck, CircleAlert, MessageCircle, RefreshCw, Search, Send, Sparkles, Undo2 } from 'lucide-react'
 import {
   api, ApiError, channelOf, messageTime, platformName, stayDates, timeAgo, whenShort,
   type Channel, type ConvoAction, type SchedBrief, type SchedReady, type SchedStatus, type UpcomingMsg, type Conversation, type GuestsInfo, type InboxRow,
 } from '../api'
 
-// The Guests inbox: every conversation, newest first. On a computer the list and the
-// open conversation sit side by side; on a phone you see one, then the other.
+// The Guests inbox: two views. Conversations (every guest chat, newest first) and Scheduled
+// (every message lined up to go out). On a computer the list and the open item sit side by
+// side; on a phone you see one, then the other. The view lives in the URL (?view=scheduled).
 export default function Guests() {
   const { id } = useParams()
+  const [params] = useSearchParams()
+  const scheduled = !id && params.get('view') === 'scheduled'
+  const openMsg = scheduled ? params.get('msg') || '' : ''
   const [info, setInfo] = useState<GuestsInfo | null>(null)
   const [error, setError] = useState('')
   const [bump, setBump] = useState(0)  // changes whenever the list should refresh now
   const refreshList = useCallback(() => setBump((n) => n + 1), [])
   const [listActs, setListActs] = useState(0)  // archive / replied from the list: the open conversation re-reads
+  const [waiting, setWaiting] = useState<number | null>(null)  // conversations needing a reply
+  const [lined, setLined] = useState<number | null>(null)  // messages lined up to go out
 
   const loadInfo = useCallback(() => {
     api.guests().then((g) => { setInfo(g); setError('') }).catch((e: ApiError) => setError(e.message))
@@ -27,29 +33,50 @@ export default function Guests() {
     return () => clearInterval(t)
   }, [loadInfo, busy])
 
+  const connected = !!info?.hospitable_connected
+  // Each view's count shows on its tab before you open it.
+  useEffect(() => {
+    if (connected && waiting === null && scheduled) api.inbox('inbox').then((d) => setWaiting(d.waiting)).catch(() => {})
+  }, [connected, waiting, scheduled])
+  // The Scheduled count shows on the tab before you open it.
+  useEffect(() => {
+    if (connected && lined === null && !scheduled) api.lined().then((r) => setLined(r.items.filter((m) => !m.cancelled).length)).catch(() => {})
+  }, [connected, lined, scheduled])
+
   if (error && !info) return <p className="error" role="alert">{error}</p>
   if (!info) return null
   const ready = info.hospitable_connected && info.claude_connected
 
   return (
-    <div className={`guests ${id ? 'has-open' : ''}`}>
+    <div className={`guests ${id || openMsg ? 'has-open' : ''}`}>
       <header className="guests-head">
         <h1 className="display">Inbox</h1>
-        <span className="mode-pill">Suggest mode: you approve every reply</span>
-        <Link to="/settings/properties" className="btn btn-small sched-link"><CalendarClock size={16} aria-hidden="true" /> Automatic messages</Link>
+        {info.hospitable_connected && (
+          <nav className="ibx-views" aria-label="Inbox views">
+            <Link to="/guests" aria-current={!scheduled ? 'page' : undefined}>
+              Conversations {waiting !== null && <span className={`ibx-n ${waiting > 0 ? 'is-due' : ''}`} title={`${waiting} need a reply`}>{waiting}</span>}
+            </Link>
+            <Link to="/guests?view=scheduled" aria-current={scheduled ? 'page' : undefined}>
+              Scheduled {lined !== null && <span className="ibx-n" title={`${lined} lined up for the next 30 days`}>{lined}</span>}
+            </Link>
+          </nav>
+        )}
+        <Link to="/settings/properties" className="ibx-link"><Settings2 size={16} aria-hidden="true" /> Automatic messages</Link>
       </header>
 
       {!ready && <SetupSteps info={info} />}
       {info.hospitable_connected && <StatusStrip info={info} onChange={() => { loadInfo(); refreshList() }} />}
 
-      {info.hospitable_connected && (
+      {info.hospitable_connected && (scheduled ? (
+        <ScheduledView openMsg={openMsg} onCount={setLined} />
+      ) : (
         <div className="inbox-layout">
-          <InboxList openId={id} bump={bump} onChanged={() => { loadInfo(); setListActs((n) => n + 1) }} />
+          <InboxList openId={id} bump={bump} onWaiting={setWaiting} onChanged={() => { loadInfo(); setListActs((n) => n + 1) }} />
           <div className="convo-pane">
             {id ? <ConversationView key={id} id={id} claudeReady={info.claude_connected} onChanged={refreshList} listActs={listActs} /> : <PickOne />}
           </div>
         </div>
-      )}
+      ))}
     </div>
   )
 }
@@ -138,88 +165,150 @@ function EarlyIcon() {
 const dayHead = (iso: string) => new Date(iso.slice(0, 10) + 'T12:00').toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })
 const clockOf = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
 
-/** Messages lined up for the next 30 days, by day. Cancel stops one; Restore lines it up again. */
-function ScheduledList({ openId }: { openId?: string }) {
+type Sender = '' | 'hospitable' | 'savannah'
+
+/** Scheduled: messages lined up for the next 30 days, by day, and the one you pick with Cancel / Restore. */
+function ScheduledView({ openMsg, onCount }: { openMsg: string; onCount: (n: number) => void }) {
+  const navigate = useNavigate()
   const [items, setItems] = useState<UpcomingMsg[] | null>(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
-  const [busy, setBusy] = useState('')
-  const [asking, setAsking] = useState('')  // the one waiting for "Yes, cancel"
-  const [open, setOpen] = useState('')  // the one showing its full text
-  const [fail, setFail] = useState<{ id: string; msg: string } | null>(null)
+  const [sender, setSender] = useState<Sender>('')
 
   const load = useCallback((refresh = false) => {
     setLoading(true)
     api.lined(refresh)
-      .then((r) => { setItems(r.items); setError(r.error) })
+      .then((r) => { setItems(r.items); setError(r.error); onCount(r.items.filter((m) => !m.cancelled).length) })
       .catch((e: ApiError) => setError(e.message))
       .finally(() => setLoading(false))
-  }, [])
+  }, [onCount])
   useEffect(() => { load(false) }, [load])
 
-  async function act(m: UpcomingMsg, action: 'cancel' | 'restore') {
-    setBusy(m.id); setFail(null)
-    try {
-      await api.upcomingAct(m, action)
-      setItems((xs) => (xs ?? []).map((x) => (x.id === m.id ? { ...x, cancelled: action === 'cancel' } : x)))
-      setAsking('')
-    } catch (e) { setFail({ id: m.id, msg: (e as ApiError).message }) }
-    setBusy('')
+  const changed = (m: UpcomingMsg) => {
+    const next = (items ?? []).map((x) => (x.id === m.id ? m : x))
+    setItems(next)
+    onCount(next.filter((x) => !x.cancelled).length)
   }
-
+  const shown = (items ?? []).filter((m) => !sender || m.source === sender)
   const days: [string, UpcomingMsg[]][] = []
-  for (const m of items ?? []) {
+  for (const m of shown) {
     const d = m.due_at.slice(0, 10)
     if (!days.length || days[days.length - 1][0] !== d) days.push([d, []])
     days[days.length - 1][1].push(m)
   }
-  const live = (items ?? []).filter((m) => !m.cancelled).length
+  const open = (items ?? []).find((m) => m.id === openMsg) || null
+  const pick = (m: UpcomingMsg) => navigate(`/guests?view=scheduled&msg=${encodeURIComponent(m.id)}`)
 
   return (
-    <div className="up-list">
-      <div className="up-bar">
-        <span className="muted small">{items ? `${live} lined up for the next 30 days` : 'Checking Hospitable…'}</span>
-        <button className="btn btn-small" disabled={loading} onClick={() => load(true)}><RefreshCw size={15} aria-hidden="true" /> {loading && items ? 'Checking…' : 'Refresh'}</button>
-      </div>
-      {error && <p className="error" role="alert">{error}</p>}
-      {items && items.length === 0 && !error && <p className="muted up-empty">Nothing lined up to go out.</p>}
-      {days.map(([d, list]) => (
-        <section key={d} className="up-day" aria-label={dayHead(d)}>
-          <h3>{dayHead(d)}</h3>
-          <ul>
-            {list.map((m) => (
-              <li key={m.id} className={`up-item ${m.cancelled ? 'is-cancelled' : ''} ${openId === m.reservation_id ? 'is-open' : ''}`}>
-                <div className="up-row">
-                  <span className="up-time">{clockOf(m.due_at)}</span>
-                  <span className="up-main">
-                    <button className="up-title" aria-expanded={open === m.id} onClick={() => setOpen(open === m.id ? '' : m.id)}>{m.title}</button>
-                    <span className="up-who">
-                      <Link to={`/guests/${m.reservation_id}`}>{m.guest_name}</Link>, {(m.property_name || '').split('|')[0].trim()}
-                    </span>
-                    <span className="up-tags">
-                      <span className={`up-src is-${m.source}`}>{m.source === 'hospitable' ? 'Hospitable' : 'Savannah'}</span>
-                      {m.cancelled && <span className="up-cancelled">Cancelled</span>}
-                    </span>
-                  </span>
-                  <span className="up-acts">
-                    {m.cancelled
-                      ? <button className="btn btn-small" disabled={!!busy} onClick={() => act(m, 'restore')}>{busy === m.id ? 'Restoring…' : 'Restore'}</button>
-                      : asking === m.id
-                        ? <>
-                            <button className="btn btn-small btn-danger" disabled={!!busy} onClick={() => act(m, 'cancel')}>{busy === m.id ? 'Cancelling…' : 'Yes, cancel'}</button>
-                            <button className="link-btn" disabled={!!busy} onClick={() => setAsking('')}>Keep</button>
-                          </>
-                        : <button className="btn btn-small" disabled={!!busy} onClick={() => { setAsking(m.id); setFail(null) }}>Cancel</button>}
-                  </span>
-                </div>
-                {open === m.id && <p className="up-text">{m.text}</p>}
-                {fail?.id === m.id && <p className="error" role="alert">{fail.msg}</p>}
-              </li>
+    <div className="inbox-layout">
+      <section className="inbox-list" aria-label="Scheduled messages">
+        <div className="ibx-row">
+          <div className="ibx-seg" role="group" aria-label="Sent by">
+            {([['', 'All'], ['hospitable', 'Hospitable'], ['savannah', 'Savannah']] as [Sender, string][]).map(([k, label]) => (
+              <button key={k || 'all'} type="button" aria-pressed={sender === k} onClick={() => setSender(k)}>{label}</button>
             ))}
-          </ul>
-        </section>
-      ))}
+          </div>
+          <button className="btn btn-small ibx-end" disabled={loading} onClick={() => load(true)}>
+            <RefreshCw size={15} aria-hidden="true" className={loading && items ? 'spin' : ''} /> {loading && items ? 'Checking…' : 'Refresh'}
+          </button>
+        </div>
+        {error && <p className="error" role="alert">{error}</p>}
+        {!items && !error && (
+          <div className="ibx-items ibx-skeleton" aria-busy="true" aria-label="Checking Hospitable">
+            {[0, 1, 2, 3].map((i) => <span key={i} className="ibx-skel-row" />)}
+          </div>
+        )}
+        {items && shown.length === 0 && !error && (
+          <p className="muted ibx-empty">{sender ? 'Nothing lined up from this sender.' : 'Nothing lined up to go out in the next 30 days.'}</p>
+        )}
+        {days.length > 0 && (
+          <div className="ibx-items">
+            {days.map(([d, list]) => (
+              <section key={d} aria-label={dayHead(d)}>
+                <h2 className="ibx-day">{dayHead(d)}</h2>
+                <ul className="ibx-ups">
+                  {list.map((m) => (
+                    <li key={m.id}>
+                      <button type="button" className={`ibx-up ${m.cancelled ? 'is-cancelled' : ''}`} aria-current={m.id === openMsg ? 'true' : undefined} onClick={() => pick(m)}>
+                        <span className="ibx-up-time">{clockOf(m.due_at)}</span>
+                        <span className="ibx-up-main">
+                          <strong>{m.title}</strong>
+                          <span className="ibx-sub">{m.guest_name}, {shortName(m.property_name)}</span>
+                          <span className="ibx-tags">
+                            <span className={`ibx-src is-${m.source}`}>{m.source === 'hospitable' ? 'Hospitable' : 'Savannah'}</span>
+                            {m.cancelled && <span className="ibx-cx">Cancelled</span>}
+                          </span>
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ))}
+          </div>
+        )}
+      </section>
+      <div className="convo-pane">
+        {open ? <ScheduledRead key={open.id} m={open} onChanged={changed} /> : (
+          <div className="pick-one">
+            <CalendarClock size={36} strokeWidth={1.5} aria-hidden="true" />
+            <p>{openMsg && items ? 'That message isn’t lined up anymore.' : 'Pick a message to read it or cancel it.'}</p>
+          </div>
+        )}
+      </div>
     </div>
+  )
+}
+
+const shortName = (home: string) => (home || '').split('|')[0].trim()
+
+/** One lined-up message: who gets it and when, its text, and Cancel (asked twice) or Restore. */
+function ScheduledRead({ m, onChanged }: { m: UpcomingMsg; onChanged: (m: UpcomingMsg) => void }) {
+  const navigate = useNavigate()
+  const [asking, setAsking] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [fail, setFail] = useState('')
+  async function act(action: 'cancel' | 'restore') {
+    setBusy(true); setFail('')
+    try {
+      await api.upcomingAct(m, action)
+      onChanged({ ...m, cancelled: action === 'cancel' })
+      setAsking(false)
+    } catch (e) { setFail((e as ApiError).message) }
+    setBusy(false)
+  }
+  const when = new Date(m.due_at).toLocaleString(undefined, { weekday: 'long', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+  return (
+    <article className="convo ibx-read" aria-label={m.title}>
+      <header className="ibx-read-head">
+        <button className="link-btn convo-back" onClick={() => navigate('/guests?view=scheduled')} aria-label="Back to scheduled messages">
+          <ArrowLeft size={18} aria-hidden="true" />
+        </button>
+        <div className="ibx-read-who">
+          <h2>{m.title} {m.cancelled && <span className="ibx-cx">Cancelled</span>}</h2>
+          <p>
+            {m.cancelled ? 'Was going out' : 'Goes out'} {when} to <Link to={`/guests/${m.reservation_id}`}>{m.guest_name}</Link>, {shortName(m.property_name)}.
+            {' '}Sent by {m.source === 'hospitable' ? 'Hospitable' : 'Savannah'}.
+          </p>
+        </div>
+      </header>
+      <p className="ibx-read-text">{m.text}</p>
+      <div className="ibx-read-acts">
+        {m.cancelled ? (
+          <button className="btn btn-small" disabled={busy} onClick={() => act('restore')}>{busy ? 'Restoring…' : 'Restore'}</button>
+        ) : asking ? (
+          <>
+            <button className="btn btn-small btn-danger" disabled={busy} onClick={() => act('cancel')}>{busy ? 'Cancelling…' : 'Yes, cancel it'}</button>
+            <button className="link-btn" disabled={busy} onClick={() => setAsking(false)}>Keep it</button>
+          </>
+        ) : (
+          <button className="btn btn-small btn-danger" onClick={() => { setAsking(true); setFail('') }}>Cancel this message</button>
+        )}
+        <Link className="ibx-link" to={`/guests/${m.reservation_id}`}>Open conversation</Link>
+        <span className="muted small">{m.cancelled ? 'Restore lines it up again.' : 'Cancelled messages stay in the list so you can restore them.'}</span>
+      </div>
+      {fail && <p className="error ibx-read-fail" role="alert">{fail}</p>}
+    </article>
   )
 }
 
@@ -237,9 +326,8 @@ function ChannelTag({ platform }: { platform: string }) {
   return <span className={`ch-tag ch-${channelOf(platform)}`}>{platformName(platform)}</span>
 }
 
-function InboxList({ openId, bump, onChanged }: { openId?: string; bump: number; onChanged: () => void }) {
+function InboxList({ openId, bump, onChanged, onWaiting }: { openId?: string; bump: number; onChanged: () => void; onWaiting: (n: number) => void }) {
   const [view, setView] = useState<'inbox' | 'archived'>('inbox')
-  const [tab, setTab] = useState<'list' | 'scheduled'>('list')  // conversations, or messages lined up to go out
   const [q, setQ] = useState('')
   const [channel, setChannel] = useState<Channel | ''>('')
   const [early, setEarly] = useState(false)  // only stays where early check-in was possible
@@ -249,8 +337,8 @@ function InboxList({ openId, bump, onChanged }: { openId?: string; bump: number;
   const [note, setNote] = useState('')
 
   const load = useCallback(() => {
-    api.inbox(view, q, 0, channel, early).then(setData).catch(() => {})
-  }, [view, q, channel, early])
+    api.inbox(view, q, 0, channel, early).then((d) => { setData(d); onWaiting(d.waiting) }).catch(() => {})
+  }, [view, q, channel, early, onWaiting])
 
   useEffect(() => {
     const first = setTimeout(load, q ? 250 : 0)
@@ -279,47 +367,31 @@ function InboxList({ openId, bump, onChanged }: { openId?: string; bump: number;
   const allPicked = items.length > 0 && items.every((c) => picked.has(c.reservation_id))
   const pickedNeeding = items.filter((c) => picked.has(c.reservation_id) && c.needs_reply).length
 
-  const on = (v: 'inbox' | 'archived') => tab === 'list' && view === v
-  const tabs = (
-    <div className="tabs tabs-small" role="tablist">
-      <button role="tab" aria-selected={on('inbox')} className={on('inbox') ? 'is-on' : ''} onClick={() => { setView('inbox'); setTab('list') }}>
-        Inbox {data && data.waiting > 0 && <span className="count" title={`${data.waiting} need a reply`}>{data.waiting}</span>}
-      </button>
-      <button role="tab" aria-selected={on('archived')} className={on('archived') ? 'is-on' : ''} onClick={() => { setView('archived'); setTab('list') }}>
-        <Archive size={15} aria-hidden="true" /> Archived {data && data.archived > 0 && <span className="count count-soft">{data.archived}</span>}
-      </button>
-      <button role="tab" aria-selected={tab === 'scheduled'} className={tab === 'scheduled' ? 'is-on' : ''} onClick={() => setTab('scheduled')}>
-        <CalendarClock size={15} aria-hidden="true" /> Scheduled
-      </button>
-    </div>
-  )
-  if (tab === 'scheduled') {
-    return (
-      <section className="inbox-list" aria-label="Scheduled messages">
-        <div className="inbox-tools">{tabs}</div>
-        <ScheduledList openId={openId} />
-      </section>
-    )
-  }
-
   return (
     <section className="inbox-list" aria-label="Conversations">
       <div className="inbox-tools">
-        {tabs}
         <label className="search search-small">
           <Search size={16} aria-hidden="true" />
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Guest or home" aria-label="Search guest or home" />
         </label>
+        <div className="ibx-row">
+          <div className="ibx-seg" role="group" aria-label="Show">
+            <button type="button" aria-pressed={view === 'inbox'} onClick={() => setView('inbox')}>Inbox</button>
+            <button type="button" aria-pressed={view === 'archived'} onClick={() => setView('archived')}>
+              Archived {data && data.archived > 0 && <span className="ibx-n">{data.archived}</span>}
+            </button>
+          </div>
+          <button type="button" className="ch-chip ch-chip-early ibx-end" aria-pressed={early} onClick={() => setEarly((x) => !x)}
+            title="Stays where early check-in was possible: the night before was empty and nobody checked out that day">
+            <Lightbulb size={14} aria-hidden="true" /> Early check-in{data ? ` ${data.early}` : ''}
+          </button>
+        </div>
         <div className="ch-chips" role="group" aria-label="Filter by booking site">
           {CHANNELS.map((c) => (
             <button key={c.key || 'all'} type="button" className="ch-chip" aria-pressed={channel === c.key} onClick={() => setChannel(c.key)}>
               {c.label}
             </button>
           ))}
-          <button type="button" className="ch-chip ch-chip-early" aria-pressed={early} onClick={() => setEarly((x) => !x)}
-            title="Stays where early check-in was possible: the night before was empty and nobody checked out that day">
-            <Lightbulb size={14} aria-hidden="true" /> Early check-in{data ? ` ${data.early}` : ''}
-          </button>
         </div>
         {items.length > 0 && (
           <div className={`bulk-bar ${picked.size ? 'is-on' : ''}`}>
@@ -451,10 +523,9 @@ function ConversationView({ id, claudeReady, onChanged, listActs }: { id: string
         </button>
         <Avatar name={r.guest_name} photo={r.photo} />
         <div className="draft-who">
-          <strong>{r.guest_name}</strong>
+          <strong className="ibx-name">{r.guest_name}{c.early_ok && <span className="ibx-early"><Lightbulb size={13} aria-hidden="true" /> Early check-in possible</span>}</strong>
           <span className="muted small">{r.kind === 'inquiry' && <span className="tag-ask">Asking, not booked yet</span>}{r.property_name}{r.arrival ? `, ${stayDates(r.arrival, r.departure)}` : ''}</span>
         </div>
-        {c.early_ok && <EarlyIcon />}
         <ChannelTag platform={r.platform} />
       </header>
       <div className="convo-head-acts">
@@ -676,8 +747,10 @@ function StatusStrip({ info, onChange }: { info: GuestsInfo; onChange: () => voi
     setCheckingNow(false)
     onChange()
   }
+  const when = info.checking || checkingNow ? 'Checking Hospitable…' : `Checked ${timeAgo(info.last_check_at)}.`
   return (
-    <section className="status-strip">
+    <section className="status-strip ibx-status" aria-label="How Savannah is working">
+      <span className="mode-pill">Suggest mode: you approve every reply</span>
       {imp.running ? (
         <div className="learning">
           <div className="learning-row">
@@ -688,25 +761,17 @@ function StatusStrip({ info, onChange }: { info: GuestsInfo; onChange: () => voi
           <div className="meter"><span style={{ width: `${pct}%` }} /></div>
         </div>
       ) : (
-        <div className="chips">
-          <span className={`chip ${info.last_error ? 'chip-bad' : 'chip-good'}`}>
-            {info.last_error ? <CircleAlert size={16} aria-hidden="true" /> : <span className="dot" />}
-            {info.last_error ? info.last_error : info.checking ? 'Checking Hospitable…' : `Checked ${timeAgo(info.last_check_at)}`}
+        <>
+          <span className={info.last_error ? 'ibx-bad' : ''} role="status">
+            {info.last_error ? <><CircleAlert size={15} aria-hidden="true" /> {info.last_error}</> : when}{' '}
+            <button type="button" onClick={checkNow} disabled={info.checking || checkingNow}>Check now</button>
           </span>
-          <span className="chip">
-            <Sparkles size={16} aria-hidden="true" />
-            Learned from {info.memory.conversations} conversations
+          <span>
+            Learned from {info.memory.conversations} conversations.{' '}
+            <button type="button" onClick={() => act(api.learn)}>Learn again</button>
           </span>
-          {imp.error && <span className="chip chip-bad"><CircleAlert size={16} aria-hidden="true" />{imp.error}</span>}
-          <span className="chip-actions">
-            <button className="btn btn-small" onClick={checkNow} disabled={info.checking || checkingNow}>
-              <RefreshCw size={16} aria-hidden="true" className={checkingNow ? 'spin' : ''} /> {checkingNow ? 'Checking…' : 'Check now'}
-            </button>
-            <button className="btn btn-small" onClick={() => act(api.learn)}>
-              <Sparkles size={16} aria-hidden="true" /> Learn again
-            </button>
-          </span>
-        </div>
+          {imp.error && <span className="ibx-bad"><CircleAlert size={15} aria-hidden="true" /> {imp.error}</span>}
+        </>
       )}
     </section>
   )
