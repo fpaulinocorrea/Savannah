@@ -30,7 +30,12 @@
   --invest-ink: #22409A;
   /* Text on filled colours */
   --on-accent: #FFFFFF;
-  --on-gold: var(--on-gold);
+  /* Booking-site tags in the inbox */
+  --ch-airbnb-soft: #FBEAEC;
+  --ch-airbnb-ink: #A83240;
+  --ch-vrbo-soft: #E8EEF7;
+  --ch-vrbo-ink: #2F4F86;
+  --on-gold: #2A1A02;
   --on-danger: #FFFFFF;
   --on-site: #FFFFFF;
   --qr-bg: #FFFFFF;
@@ -79,6 +84,10 @@
     --invest-soft: #172140;
     --invest-ink: #B7C8FA;
     --on-accent: #04110B;
+    --ch-airbnb-soft: #3A1A1E;
+    --ch-airbnb-ink: #F2A7AF;
+    --ch-vrbo-soft: #1A2438;
+    --ch-vrbo-ink: #A9C0E8;
     --on-gold: #2A1A02;
     --on-danger: #2A0904;
     --fill-disabled: #1F2523;
@@ -573,24 +582,34 @@ a.app-card:hover { border-color: var(--line-strong); }
 .tabs-small { justify-self: stretch; }
 .tabs-small button { flex: 1; justify-content: center; padding: 8px 8px; font-size: 14px; }
 .search-small { min-height: 40px; flex: none; }
-.convo-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.convo-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+.convo-list:empty { display: none; }
 .convo-row {
-  display: flex; gap: 12px; padding: 12px; border-radius: 14px; text-decoration: none; color: inherit;
-  border: 1.5px solid transparent;
+  display: flex; gap: 12px; padding: 12px 8px 12px 4px; text-decoration: none; color: inherit;
 }
-.convo-row:hover { background: var(--surface); }
-.convo-row.is-open { background: var(--surface); border-color: var(--line); }
-.convo-row .avatar { width: 40px; height: 40px; font-size: 17px; background: var(--line); color: var(--bark); }
-.convo-row.is-waiting .avatar { background: var(--gold); color: var(--on-gold); }
+.convo-row .avatar { width: 36px; height: 36px; font-size: 14px; font-weight: 600; background: var(--fill-disabled); color: var(--stone); }
+.convo-row.is-waiting .avatar { background: var(--gold-soft); color: var(--gold-ink); }
 .convo-main { display: grid; gap: 1px; min-width: 0; flex: 1; }
 .convo-top { display: flex; gap: 8px; align-items: baseline; }
 .convo-top strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.convo-time { margin-left: auto; font-size: 13px; color: var(--stone); flex: none; }
+.convo-time { margin-left: auto; font-family: var(--font-mono); font-size: 12px; color: var(--stone); flex: none; }
 .convo-row.is-waiting .convo-time { color: var(--gold-ink); font-weight: 700; }
 .convo-home { font-size: 13px; color: var(--stone); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .convo-last { font-size: 14px; color: var(--stone); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .convo-row.is-waiting .convo-last { color: var(--bark); font-weight: 500; }
 .convo-tags { display: flex; gap: 4px; margin-top: 4px; flex-wrap: wrap; }
+.ch-tag { font-size: 12px; font-weight: 500; border-radius: 6px; padding: 0 8px; line-height: 20px; white-space: nowrap; background: var(--fill-disabled); color: var(--stone); }
+.ch-airbnb { background: var(--ch-airbnb-soft); color: var(--ch-airbnb-ink); }
+.ch-vrbo { background: var(--ch-vrbo-soft); color: var(--ch-vrbo-ink); }
+.ch-direct { background: var(--acacia-soft); color: var(--acacia-ink); }
+.convo-head .ch-tag { margin-left: auto; }
+/* Filter by booking site: the one place pills are used */
+.ch-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.ch-chip { min-height: 32px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line-strong); background: var(--surface); color: var(--bark); font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; }
+.ch-chip:hover { border-color: var(--stone); }
+.ch-chip:active { transform: translateY(1px); }
+.ch-chip[aria-pressed="true"] { background: var(--bark); border-color: var(--bark); color: var(--surface); }
+.ch-chip:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .tag-wait, .tag-ready { font-size: 12px; font-weight: 700; border-radius: 6px; padding: 2px 8px; display: inline-flex; align-items: center; gap: 4px; }
 .tag-wait { background: var(--gold-soft); color: var(--gold-ink); }
 .tag-ready { background: var(--acacia-soft); color: var(--acacia-ink); }
@@ -610,12 +629,12 @@ a.app-card:hover { border-color: var(--line-strong); }
 .reply-box { border-top: 1px solid var(--line); padding: 12px 20px 16px; display: grid; gap: 8px; background: var(--surface); }
 .reply-box .reply-label { justify-self: start; }
 .reply-box textarea {
-  width: 100%; resize: vertical; min-height: 84px; padding: 12px 12px; border-radius: 14px;
-  border: 1px solid var(--line-strong); background: var(--haze); color: var(--bark); font: inherit; line-height: 1.5;
+  width: 100%; resize: vertical; min-height: 84px; padding: 12px 12px; border-radius: var(--radius);
+  border: 1px solid var(--line-strong); background: var(--surface); color: var(--bark); font: inherit; line-height: 1.55;
 }
-.reply-box textarea.is-suggestion { background: var(--acacia-soft); color: var(--acacia-ink); border-color: transparent; }
-.reply-box textarea:focus { outline: none; border-color: var(--acacia); }
-.reply-box .fill-in { justify-self: start; }
+.reply-box textarea:focus { outline: none; border-color: var(--acacia); box-shadow: 0 0 0 1px var(--acacia); }
+.reply-box .reply-label { color: var(--acacia-ink); font-weight: 500; }
+.reply-box .fill-in { justify-self: start; background: none; padding: 0; font-size: 13px; font-weight: 500; }
 
 @media (max-width: 900px) {
   .inbox-layout { grid-template-columns: minmax(0, 1fr); }
@@ -1045,7 +1064,10 @@ a.app-card:hover { border-color: var(--line-strong); }
 .chip-busy { background: var(--gold-soft); color: var(--gold-ink); border-color: transparent; }
 
 /* ---------- Inbox: archive, mark replied, select many ---------- */
-.convo-li { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; gap: 2px; border-radius: 10px; }
+.convo-li { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; gap: 2px; }
+.convo-li + .convo-li { border-top: 1px solid var(--line); }
+.convo-li:hover { background: var(--surface-2); }
+.convo-li:has(.convo-row.is-open) { background: var(--acacia-soft); }
 .convo-li.is-picked { background: var(--acacia-soft); }
 .convo-pick { width: 18px; height: 18px; margin: 0 0 0 4px; accent-color: var(--acacia); cursor: pointer; }
 .convo-acts { display: flex; flex-direction: column; gap: 4px; padding-right: 4px; }

@@ -2,8 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Archive, ArchiveRestore, CalendarClock, ArrowLeft, Check, CheckCheck, CircleAlert, MessageCircle, RefreshCw, Search, Send, Sparkles, Undo2 } from 'lucide-react'
 import {
-  api, ApiError, messageTime, platformName, stayDates, timeAgo, whenShort,
-  type ConvoAction, type Conversation, type GuestsInfo, type InboxRow,
+  api, ApiError, channelOf, messageTime, platformName, stayDates, timeAgo, whenShort,
+  type Channel, type ConvoAction, type Conversation, type GuestsInfo, type InboxRow,
 } from '../api'
 
 // The Guests inbox: every conversation, newest first. On a computer the list and the
@@ -65,24 +65,37 @@ function PickOne() {
 
 // ---------- the list ----------
 
+const CHANNELS: { key: Channel | ''; label: string }[] = [
+  { key: '', label: 'All' },
+  { key: 'airbnb', label: 'Airbnb' },
+  { key: 'vrbo', label: 'Vrbo' },
+  { key: 'direct', label: 'Direct website' },
+]
+
+/** Small coloured tag naming the booking site. */
+function ChannelTag({ platform }: { platform: string }) {
+  return <span className={`ch-tag ch-${channelOf(platform)}`}>{platformName(platform)}</span>
+}
+
 function InboxList({ openId, bump, onChanged }: { openId?: string; bump: number; onChanged: () => void }) {
   const [view, setView] = useState<'inbox' | 'archived'>('inbox')
   const [q, setQ] = useState('')
+  const [channel, setChannel] = useState<Channel | ''>('')
   const [data, setData] = useState<{ total: number; waiting: number; archived: number; items: InboxRow[] } | null>(null)
   const [picked, setPicked] = useState<Set<string>>(new Set())
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState('')
 
   const load = useCallback(() => {
-    api.inbox(view, q).then(setData).catch(() => {})
-  }, [view, q])
+    api.inbox(view, q, 0, channel).then(setData).catch(() => {})
+  }, [view, q, channel])
 
   useEffect(() => {
     const first = setTimeout(load, q ? 250 : 0)
     const t = setInterval(load, 15000)
     return () => { clearTimeout(first); clearInterval(t) }
   }, [load, q, bump])
-  useEffect(() => { setPicked(new Set()) }, [view])
+  useEffect(() => { setPicked(new Set()) }, [view, channel])
 
   async function act(ids: string[], action: ConvoAction) {
     if (!ids.length) return
@@ -119,6 +132,13 @@ function InboxList({ openId, bump, onChanged }: { openId?: string; bump: number;
           <Search size={16} aria-hidden="true" />
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Guest or home" aria-label="Search guest or home" />
         </label>
+        <div className="ch-chips" role="group" aria-label="Filter by booking site">
+          {CHANNELS.map((c) => (
+            <button key={c.key || 'all'} type="button" className="ch-chip" aria-pressed={channel === c.key} onClick={() => setChannel(c.key)}>
+              {c.label}
+            </button>
+          ))}
+        </div>
         {items.length > 0 && (
           <div className={`bulk-bar ${picked.size ? 'is-on' : ''}`}>
             <label className="bulk-all">
@@ -146,7 +166,7 @@ function InboxList({ openId, bump, onChanged }: { openId?: string; bump: number;
       {data && items.length === 0 && (
         <div className="all-clear small-clear">
           <span className="all-clear-icon"><Check size={28} strokeWidth={2} aria-hidden="true" /></span>
-          <p className="muted">{q ? 'No matches.' : view === 'archived' ? 'Nothing archived yet.' : 'Inbox empty.'}</p>
+          <p className="muted">{q ? 'No matches.' : channel ? 'No conversations from this site here.' : view === 'archived' ? 'Nothing archived yet.' : 'Inbox empty.'}</p>
         </div>
       )}
 
@@ -164,12 +184,11 @@ function InboxList({ openId, bump, onChanged }: { openId?: string; bump: number;
                 </span>
                 <span className="convo-home">{c.kind === 'inquiry' && <span className="tag-ask">Asking</span>}{c.property_name}{c.arrival ? `, ${stayDates(c.arrival, c.departure)}` : ''}</span>
                 <span className="convo-last">{c.last_role === 'host' ? 'You: ' : ''}{c.last_body}</span>
-                {(c.needs_reply || c.draft_status === 'ready') && (
-                  <span className="convo-tags">
-                    {c.needs_reply && <span className="tag-wait">Needs reply</span>}
-                    {c.draft_status === 'ready' && <span className="tag-ready"><Sparkles size={12} aria-hidden="true" /> Reply ready</span>}
-                  </span>
-                )}
+                <span className="convo-tags">
+                  <ChannelTag platform={c.platform} />
+                  {c.needs_reply && <span className="tag-wait">Needs reply</span>}
+                  {c.draft_status === 'ready' && <span className="tag-ready"><Sparkles size={12} aria-hidden="true" /> Reply ready</span>}
+                </span>
               </span>
             </Link>
             <span className="convo-acts">
@@ -244,7 +263,7 @@ function ConversationView({ id, claudeReady, onChanged, listActs }: { id: string
           <strong>{r.guest_name}</strong>
           <span className="muted small">{r.kind === 'inquiry' && <span className="tag-ask">Asking, not booked yet</span>}{r.property_name}{r.arrival ? `, ${stayDates(r.arrival, r.departure)}` : ''}</span>
         </div>
-        <span className="platform">{platformName(r.platform)}</span>
+        <ChannelTag platform={r.platform} />
       </header>
       <div className="convo-head-acts">
           {c.needs_reply && (
@@ -274,6 +293,12 @@ function ConversationView({ id, claudeReady, onChanged, listActs }: { id: string
       <ReplyBox convo={c} claudeReady={claudeReady} onChange={(x) => { setC(x); onChanged() }} reload={() => { load(false); onChanged() }} />
     </article>
   )
+}
+
+/** "Send on Airbnb" when we know the site, so it's clear where the message goes. */
+function sendLabel(platform: string) {
+  const ch = channelOf(platform)
+  return ch === 'airbnb' || ch === 'vrbo' ? `Send on ${platformName(platform)}` : 'Send'
 }
 
 const ADJUSTS = [
@@ -357,7 +382,7 @@ function ReplyBox({ convo, claudeReady, onChange, reload }: {
         <p className="writing">{busy === 'improve' ? 'Making your message better…' : 'Writing a reply in your voice…'}</p>
       ) : (
         <>
-          {isSuggestion && <span className="reply-label"><Sparkles size={15} aria-hidden="true" /> Suggested reply. Edit it or send as is.</span>}
+          {isSuggestion && <span className="reply-label"><Sparkles size={15} aria-hidden="true" /> Suggested reply in your voice. Edit it or send as is.</span>}
           {d?.status === 'error' && <p className="error">{d.error}</p>}
           <textarea
             ref={area}
@@ -375,7 +400,7 @@ function ReplyBox({ convo, claudeReady, onChange, reload }: {
 
       <div className="draft-actions">
         <button className="btn btn-send" disabled={!!busy || drafting || !text.trim() || needsFill} onClick={send}>
-          <Send size={18} aria-hidden="true" /> {busy === 'send' ? 'Sending…' : 'Send'}
+          <Send size={18} aria-hidden="true" /> {busy === 'send' ? 'Sending…' : sendLabel(convo.reservation.platform)}
         </button>
         {claudeReady && (lastIsGuest || text.trim()) && (
           <div className="adjusts" role="group" aria-label="Suggested reply">

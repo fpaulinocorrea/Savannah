@@ -44,8 +44,10 @@ export type GuestsInfo = {
 export type HooksInfo = { host: string; link: string; last_at: string | null; last_action: string; count: number }
 export type Message = { id: string; role: 'guest' | 'host'; body: string; at: string }
 
+/** Booking-site group, as the server sorts conversations for the inbox filter. */
+export type Channel = 'airbnb' | 'vrbo' | 'direct' | 'other'
 export type InboxRow = {
-  reservation_id: string; guest_name: string; property_name: string; platform: string; photo?: string
+  reservation_id: string; guest_name: string; property_name: string; platform: string; channel?: Channel; photo?: string
   arrival: string; departure: string; last_role: 'guest' | 'host'; last_body: string; last_at: string
   needs_reply: boolean; archived: boolean; draft_status: '' | 'drafting' | 'ready' | 'error'; kind?: 'stay' | 'inquiry'
 }
@@ -280,9 +282,9 @@ export const api = {
   guests: () => request<GuestsInfo>('GET', '/guests'),
   checkNow: () => request('POST', '/guests/check'),
   learn: () => request('POST', '/guests/learn'),
-  inbox: (view: 'inbox' | 'archived', q = '', offset = 0) =>
+  inbox: (view: 'inbox' | 'archived', q = '', offset = 0, channel: Channel | '' = '') =>
     request<{ total: number; waiting: number; archived: number; items: InboxRow[] }>(
-      'GET', `/guests/inbox?view=${view}&q=${encodeURIComponent(q)}&offset=${offset}`,
+      'GET', `/guests/inbox?view=${view}&q=${encodeURIComponent(q)}&offset=${offset}${channel ? `&channel=${channel}` : ''}`,
     ),
   convoState: (ids: string[], action: ConvoAction) => request<{ ok: boolean; changed: number }>('POST', '/guests/state', { ids, action }),
   conversation: (reservationId: string, fresh = false) =>
@@ -426,6 +428,15 @@ export function platformName(p: string) {
   if (k.includes('booking')) return 'Booking.com'
   if (k.includes('direct') || k.includes('manual')) return 'Direct'
   return p || 'Booking'
+}
+
+/** The same grouping as the server's, for screens that only have the raw platform. */
+export function channelOf(p: string): Channel {
+  const k = (p || '').toLowerCase()
+  if (k.includes('airbnb')) return 'airbnb'
+  if (k.includes('homeaway') || k.includes('vrbo')) return 'vrbo'
+  if (k.includes('direct') || k.includes('manual') || k.includes('website')) return 'direct'
+  return 'other'
 }
 
 export function stayDates(arrival: string, departure: string) {

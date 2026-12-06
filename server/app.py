@@ -316,9 +316,21 @@ def _inbox_flags(msgs: list[dict], st: ConvoState | None) -> tuple[bool, bool]:
     return needs, archived
 
 
+def _channel(platform: str) -> str:
+    """Booking site group for the inbox filter: airbnb | vrbo | direct | other."""
+    k = (platform or "").lower()
+    if "airbnb" in k:
+        return "airbnb"
+    if "homeaway" in k or "vrbo" in k:
+        return "vrbo"
+    if "direct" in k or "manual" in k or "website" in k:
+        return "direct"
+    return "other"
+
+
 @app.get("/api/guests/inbox")
-def inbox(view: str = "inbox", q: str = "", offset: int = 0, db: Session = Depends(require_login)):
-    """Every conversation, newest message first. view = inbox | archived."""
+def inbox(view: str = "inbox", q: str = "", offset: int = 0, channel: str = "", db: Session = Depends(require_login)):
+    """Every conversation, newest message first. view = inbox | archived. channel = airbnb | vrbo | direct (optional)."""
     open_drafts = {
         d.reservation_id: d
         for d in db.exec(select(Draft).where(Draft.status.in_(["drafting", "ready", "error"]))).all()
@@ -335,7 +347,7 @@ def inbox(view: str = "inbox", q: str = "", offset: int = 0, db: Session = Depen
         needs, archived = _inbox_flags(msgs, states.get(r["id"]))
         rows.append({
             "reservation_id": r["id"], "guest_name": r.get("guest_name", ""), "photo": r.get("photo", ""), "property_name": r.get("property_name", ""),
-            "platform": r.get("platform", ""), "arrival": r.get("arrival", ""), "departure": r.get("departure", ""),
+            "platform": r.get("platform", ""), "channel": _channel(r.get("platform", "")), "arrival": r.get("arrival", ""), "departure": r.get("departure", ""),
             "last_role": last["role"], "last_body": last["body"][:160], "last_at": last["at"],
             "needs_reply": needs, "archived": archived,
             "draft_status": d.status if d and needs else "", "kind": r.get("kind", "stay"),
@@ -348,6 +360,8 @@ def inbox(view: str = "inbox", q: str = "", offset: int = 0, db: Session = Depen
     if q:
         ql = q.lower()
         rows = [x for x in rows if ql in x["guest_name"].lower() or ql in x["property_name"].lower()]
+    if channel:
+        rows = [x for x in rows if x["channel"] == channel]
     rows.sort(key=lambda x: _when(x["last_at"]), reverse=True)
     return {"total": len(rows), "waiting": waiting, "archived": archived_count, "items": rows[offset : offset + 60]}
 
