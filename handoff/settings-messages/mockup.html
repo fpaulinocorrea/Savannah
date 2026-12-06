@@ -1,0 +1,388 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mock-up · Settings → Properties → Messages</title>
+<link rel="stylesheet" href="../../web/node_modules/@fontsource-variable/geist/index.css">
+<link rel="stylesheet" href="../../web/node_modules/@fontsource-variable/geist-mono/index.css">
+<link rel="stylesheet" href="../../web/src/styles.css">
+<style>
+/* Mock-up only. New classes: .set-* (Settings) and .msg-* (auto-messages). Tokens from styles.css, nothing new. */
+.mock-note { font-size: 13px; color: var(--stone); padding: 8px 12px; border: 1px dashed var(--line-strong); border-radius: var(--radius-sm); }
+.set { display: grid; gap: 24px; max-width: 1040px; }
+.set-head { display: grid; gap: 16px; }
+.set-crumbs { display: flex; gap: 8px; align-items: center; font-size: 14px; color: var(--stone); }
+.set-crumbs a { text-decoration: none; }
+.set-crumbs a:hover { color: var(--bark); text-decoration: underline; }
+.set-homes { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; }
+.set-home { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-door); overflow: hidden; display: grid; text-decoration: none; color: inherit; }
+.set-home:hover { border-color: var(--line-strong); box-shadow: var(--shadow-1); }
+.set-photo { aspect-ratio: 16 / 9; background: var(--hill-far); display: grid; place-items: center; color: var(--stone); font-size: 13px; }
+.set-home-body { padding: 16px; display: grid; gap: 8px; }
+.set-home-body h2 { font-size: 18px; }
+.set-counts { display: flex; flex-wrap: wrap; gap: 8px; }
+.set-list { display: grid; gap: 8px; color: var(--stone); font-size: 14px; }
+
+.msg-tabs button[disabled] { color: var(--ink-disabled); cursor: not-allowed; }
+.msg-section { display: grid; gap: 12px; }
+.msg-section > h2 { font-size: 18px; display: flex; gap: 8px; align-items: center; }
+.msg-table { width: 100%; border-collapse: collapse; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-door); overflow: hidden; }
+.msg-table th { text-align: left; font-size: 13px; font-weight: 600; color: var(--stone); padding: 12px 16px; border-bottom: 1px solid var(--line); background: var(--surface-2); }
+.msg-table td { padding: 12px 16px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.msg-table tr:last-child td { border-bottom: 0; }
+.msg-table tbody tr { cursor: pointer; }
+.msg-table tbody tr:hover td { background: var(--surface-2); }
+.msg-table .msg-name { font-weight: 600; }
+.msg-table .msg-sub { font-size: 13px; color: var(--stone); }
+.msg-table tr.is-off .msg-name { color: var(--stone); }
+
+.msg-switch { width: 40px; height: 24px; border-radius: 12px; border: 1px solid var(--line-strong); background: var(--fill-disabled); position: relative; cursor: pointer; padding: 0; flex: none; }
+.msg-switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: var(--surface); box-shadow: var(--shadow-1); transition: transform 0.15s ease; }
+.msg-switch[aria-checked='true'] { background: var(--acacia); border-color: var(--acacia); }
+.msg-switch[aria-checked='true']::after { transform: translateX(16px); }
+@media (prefers-reduced-motion: reduce) { .msg-switch::after { transition: none; } }
+
+.msg-pill { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 600; padding: 0 8px; line-height: 24px; border-radius: 6px; white-space: nowrap; }
+.msg-auto { background: var(--acacia-soft); color: var(--acacia-ink); }
+.msg-suggest { background: var(--gold-soft); color: var(--gold-ink); }
+.msg-kind { background: var(--haze); color: var(--stone); }
+.msg-spark { vertical-align: -2px; }
+.msg-seg button .msg-spark, .btn .msg-spark { margin-right: 4px; }
+.msg-ai { background: var(--invest-soft); color: var(--invest-ink); }
+.msg-warn { background: var(--gold-soft); color: var(--gold-ink); }
+.msg-bad { background: var(--danger-soft); color: var(--danger); }
+
+.msg-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; align-items: start; }
+@media (max-width: 900px) { .msg-cols { grid-template-columns: 1fr; } }
+.msg-feed { display: grid; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-door); }
+.msg-feed li { list-style: none; display: grid; grid-template-columns: 96px 1fr auto; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--line); align-items: center; }
+.msg-feed li:last-child { border-bottom: 0; }
+.msg-feed ul { margin: 0; padding: 0; }
+.msg-when { font-size: 13px; color: var(--stone); }
+.msg-feed .is-muted { color: var(--stone); }
+.msg-wait { display: grid; gap: 12px; background: var(--surface); border: 1px solid var(--gold); border-radius: var(--radius-door); padding: 16px; }
+.msg-wait blockquote { margin: 0; padding: 12px; background: var(--surface-2); border-radius: var(--radius); font-size: 14px; white-space: pre-wrap; }
+
+.msg-editor { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+@media (max-width: 960px) { .msg-editor { grid-template-columns: 1fr; } }
+.msg-form { display: grid; gap: 20px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-door); padding: 24px; }
+.msg-row { display: grid; gap: 8px; }
+.msg-row > label, .msg-label { font-weight: 600; }
+.msg-sentence { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.msg-sentence select, .msg-sentence input, .msg-input { font: inherit; min-height: 40px; padding: 0 12px; border-radius: var(--radius-sm); border: 1px solid var(--line-strong); background: var(--surface); color: var(--bark); }
+.msg-sentence input[type=number] { width: 72px; }
+.msg-seg { display: inline-flex; gap: 4px; padding: 4px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-2); }
+.msg-seg button { border: 0; background: none; font: inherit; font-weight: 600; color: var(--stone); padding: 8px 12px; border-radius: var(--radius-sm); cursor: pointer; }
+.msg-seg button[aria-pressed='true'] { background: var(--surface); color: var(--bark); box-shadow: var(--shadow-1); }
+.msg-text { font: inherit; font-size: 14px; line-height: 1.55; width: 100%; min-height: 300px; padding: 12px; border-radius: var(--radius); border: 1px solid var(--line-strong); background: var(--surface); color: var(--bark); resize: vertical; }
+.msg-fields { display: flex; flex-wrap: wrap; gap: 8px; }
+.msg-field { font: inherit; font-size: 13px; padding: 4px 8px; border-radius: 6px; border: 1px solid var(--line-strong); background: var(--surface); color: var(--bark); cursor: pointer; }
+.msg-field:hover { border-color: var(--acacia); color: var(--acacia-ink); }
+.msg-field.is-warn { border-color: var(--gold); background: var(--gold-soft); color: var(--gold-ink); }
+.msg-hint { font-size: 13px; color: var(--stone); }
+.msg-side { display: grid; gap: 16px; position: sticky; top: 16px; }
+.msg-preview { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-door); padding: 16px; display: grid; gap: 12px; }
+.msg-bubble { background: var(--acacia-soft); color: var(--bark); padding: 12px 16px; border-radius: var(--radius-door); font-size: 14px; white-space: pre-wrap; line-height: 1.55; }
+.msg-bubble mark { background: var(--surface); color: var(--acacia-ink); border-radius: 4px; padding: 0 2px; margin: 0 -2px; font-weight: 600; }
+.msg-bubble mark.is-warn { color: var(--gold-ink); background: var(--gold-soft); }
+.msg-check { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-door); padding: 16px; display: grid; gap: 12px; }
+.msg-check ol { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+.msg-check li { display: flex; gap: 12px; align-items: start; font-size: 14px; }
+.msg-check input { width: 20px; height: 20px; accent-color: var(--acacia); margin: 0; flex: none; }
+.msg-tags { display: flex; flex-wrap: wrap; gap: 8px; }
+.msg-tag-x { display: inline-flex; gap: 4px; align-items: center; font-size: 13px; padding: 4px 8px; border-radius: 6px; background: var(--haze); border: 1px solid var(--line); }
+.msg-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.screen { display: none; }
+.screen.is-on { display: grid; }
+</style>
+</head>
+<body>
+<div class="shell">
+  <header class="topbar">
+    <span class="topbar-apps" aria-hidden="true">▦</span>
+    <span class="topbar-name">Savannah</span>
+  </header>
+  <nav class="nav" aria-label="Main">
+    <ul>
+      <li><a class="nav-link" href="#">Today</a></li>
+      <li><a class="nav-link" href="#">Inbox</a></li>
+      <li><a class="nav-link" href="#">Calendar</a></li>
+      <li><a class="nav-link" href="#">Books</a></li>
+      <li><a class="nav-link" href="#">Reports</a></li>
+      <li class="nav-sep" aria-hidden="true"></li>
+      <li><a class="nav-link active" href="#properties">Settings</a></li>
+    </ul>
+  </nav>
+  <main class="page">
+
+<!-- ============ 1. Settings → Properties ============ -->
+<section class="screen set" id="properties">
+  <p class="mock-note">Mock-up 1 of 4 · Settings now has three tabs. General and Connections keep everything that's on the page today.</p>
+  <div class="set-head">
+    <h1 class="display">Settings</h1>
+    <div class="tabs" role="tablist">
+      <button role="tab" onclick="go('general')">General</button>
+      <button role="tab" onclick="go('connections')">Connections</button>
+      <button role="tab" class="is-on" aria-selected="true">Properties</button>
+    </div>
+  </div>
+  <div class="set-homes">
+    <a class="set-home" href="#home">
+      <div class="set-photo">Photo from Hospitable</div>
+      <div class="set-home-body">
+        <h2>The Craftsman House</h2>
+        <p class="muted small">4 bedrooms · Englewood, CO</p>
+        <div class="set-counts">
+          <span class="msg-pill msg-auto">2 on</span>
+          <span class="msg-pill msg-kind">8 off</span>
+          <span class="msg-pill msg-warn">5 still sent by Hospitable</span>
+        </div>
+      </div>
+    </a>
+    <a class="set-home" href="#home">
+      <div class="set-photo">Photo from Hospitable</div>
+      <div class="set-home-body">
+        <h2>Charming Cottage</h2>
+        <p class="muted small">1 bedroom · Englewood, CO</p>
+        <div class="set-counts">
+          <span class="msg-pill msg-auto">2 on</span>
+          <span class="msg-pill msg-kind">7 off</span>
+          <span class="msg-pill msg-warn">4 still sent by Hospitable</span>
+        </div>
+      </div>
+    </a>
+  </div>
+</section>
+
+<section class="screen set" id="general">
+  <div class="set-head">
+    <h1 class="display">Settings</h1>
+    <div class="tabs"><button class="is-on">General</button><button onclick="go('connections')">Connections</button><button onclick="go('properties')">Properties</button></div>
+  </div>
+  <div class="panel"><h2>General</h2><div class="set-list"><span>Open on your phone (QR code)</span><span>Your data folder</span><span>Change password</span><span>Sign out · version</span></div><p class="mock-note">Same boxes as today, moved here unchanged.</p></div>
+</section>
+<section class="screen set" id="connections">
+  <div class="set-head">
+    <h1 class="display">Settings</h1>
+    <div class="tabs"><button onclick="go('general')">General</button><button class="is-on">Connections</button><button onclick="go('properties')">Properties</button></div>
+  </div>
+  <div class="panel"><h2>Connections</h2><div class="set-list"><span>Hospitable</span><span>Claude</span><span>Plaid (for Chase)</span><span>Instant alerts (webhook): also tick <strong>reservation</strong> events in Hospitable, for the new triggers</span></div><p class="mock-note">Same boxes as today, moved here unchanged.</p></div>
+</section>
+
+<!-- ============ 2. Home → Messages ============ -->
+<section class="screen set" id="home">
+  <p class="mock-note">Mock-up 2 of 4 · Example state: imported from Hospitable, two messages already switched over. Guest names are samples; dates are your real bookings.</p>
+  <div class="set-head">
+    <nav class="set-crumbs" aria-label="Breadcrumb"><a href="#properties">Settings</a> › <a href="#properties">Properties</a> › <span>The Craftsman House</span></nav>
+    <h1 class="display">The Craftsman House</h1>
+    <div class="tabs msg-tabs">
+      <button class="is-on">Messages</button>
+      <button disabled title="Later">Details</button>
+      <button disabled title="Later">Cleaning</button>
+      <button disabled title="Later">Books</button>
+    </div>
+  </div>
+
+  <div class="msg-section">
+    <h2>Waiting for your OK <span class="tabs"><span class="count">1</span></span></h2>
+    <div class="msg-wait">
+      <div class="btn-row"><strong>Early check-in offer</strong><span class="msg-pill msg-suggest">Suggest</span><span class="muted small">to Maria L. · stay Dec 9 – 11</span></div>
+      <blockquote>Good news, Maria! 🎉 The night before your stay is open, so The Craftsman House will be ready early. …</blockquote>
+      <div class="btn-row"><button class="btn btn-small btn-send">Send</button><button class="btn btn-small">Edit</button><button class="link-btn">Skip</button></div>
+    </div>
+  </div>
+
+  <div class="msg-section">
+    <div class="btn-row"><h2>Messages</h2><span class="muted small">10 for this home · 2 on</span><button class="btn btn-small" style="margin-left:auto">+ New message</button></div>
+    <table class="msg-table">
+      <thead><tr><th style="width:64px">On</th><th>Name</th><th>When</th><th>Mode</th><th>Kind</th></tr></thead>
+      <tbody>
+        <tr onclick="go('edit')"><td><button class="msg-switch" role="switch" aria-checked="true" onclick="flip(event,this)" aria-label="On"></button></td><td><div class="msg-name">After a new reservation</div><div class="msg-sub">Both homes</div></td><td>5 min after booking</td><td><span class="msg-pill msg-auto">Auto-send</span></td><td><span class="msg-pill msg-kind">Template</span></td></tr>
+        <tr class="is-off" onclick="go('edit')"><td><button class="msg-switch" role="switch" aria-checked="false" onclick="flip(event,this)" aria-label="Off"></button></td><td><div class="msg-name">Check-in instructions</div><div class="msg-sub"><span class="msg-pill msg-warn">Hospitable still sends this</span></div></td><td>4 days before check-in, 4 PM</td><td><span class="msg-pill msg-auto">Auto-send</span></td><td><span class="msg-pill msg-kind">Template</span></td></tr>
+        <tr class="is-off" onclick="go('edit')"><td><button class="msg-switch" role="switch" aria-checked="false" onclick="flip(event,this)" aria-label="Off"></button></td><td><div class="msg-name">Restaurant tips</div><div class="msg-sub"><span class="msg-pill msg-warn">Hospitable still sends this</span></div></td><td>3 h after check-in</td><td><span class="msg-pill msg-auto">Auto-send</span></td><td><span class="msg-pill msg-kind">Template</span></td></tr>
+        <tr class="is-off" onclick="go('edit')"><td><button class="msg-switch" role="switch" aria-checked="false" onclick="flip(event,this)" aria-label="Off"></button></td><td><div class="msg-name">Trash collection tomorrow</div><div class="msg-sub"><span class="msg-pill msg-warn">Hospitable still sends this</span></div></td><td>Every Tuesday, 6 PM</td><td><span class="msg-pill msg-auto">Auto-send</span></td><td><span class="msg-pill msg-kind">Template</span></td></tr>
+        <tr onclick="go('edit')"><td><button class="msg-switch" role="switch" aria-checked="true" onclick="flip(event,this)" aria-label="On"></button></td><td><div class="msg-name">Check-out instructions</div><div class="msg-sub">Both homes</div></td><td>24 h before check-out</td><td><span class="msg-pill msg-auto">Auto-send</span></td><td><span class="msg-pill msg-kind">Template</span></td></tr>
+        <tr class="is-off" onclick="go('edit')"><td><button class="msg-switch" role="switch" aria-checked="false" onclick="flip(event,this)" aria-label="Off"></button></td><td><div class="msg-name">Review request</div><div class="msg-sub"><span class="msg-pill msg-warn">Hospitable still sends this</span></div></td><td>3 days after check-out</td><td><span class="msg-pill msg-auto">Auto-send</span></td><td><span class="msg-pill msg-kind">Template</span></td></tr>
+        <tr class="is-off" onclick="go('ai')"><td><button class="msg-switch" role="switch" aria-checked="false" onclick="flip(event,this)" aria-label="Off"></button></td><td><div class="msg-name">Weather and seasonal note</div><div class="msg-sub">New</div></td><td>1 day before check-in, 10 AM</td><td><span class="msg-pill msg-suggest">Suggest</span></td><td><span class="msg-pill msg-ai"><svg class="msg-spark" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.94 15.5A2 2 0 0 0 8.5 14.06l-6.14-1.58a.5.5 0 0 1 0-.96L8.5 9.94A2 2 0 0 0 9.94 8.5l1.58-6.14a.5.5 0 0 1 .96 0L14.06 8.5A2 2 0 0 0 15.5 9.94l6.14 1.58a.5.5 0 0 1 0 .96L15.5 14.06a2 2 0 0 0-1.44 1.44l-1.58 6.14a.5.5 0 0 1-.96 0z"/></svg> AI-written</span></td></tr>
+        <tr class="is-off" onclick="go('edit')"><td><button class="msg-switch" role="switch" aria-checked="false" onclick="flip(event,this)" aria-label="Off"></button></td><td><div class="msg-name">First morning</div><div class="msg-sub"><span class="msg-pill msg-bad">Needs text</span></div></td><td>18 h after check-in</td><td><span class="msg-pill msg-suggest">Suggest</span></td><td><span class="msg-pill msg-kind">Template</span></td></tr>
+        <tr class="is-off" onclick="go('edit')"><td><button class="msg-switch" role="switch" aria-checked="false" onclick="flip(event,this)" aria-label="Off"></button></td><td><div class="msg-name">Landscaping tomorrow</div><div class="msg-sub"><span class="msg-pill msg-bad">Needs text</span></div></td><td>Every Thursday, 6 PM</td><td><span class="msg-pill msg-suggest">Suggest</span></td><td><span class="msg-pill msg-kind">Template</span></td></tr>
+        <tr class="is-off" onclick="go('edit')"><td><button class="msg-switch" role="switch" aria-checked="false" onclick="flip(event,this)" aria-label="Off" disabled></button></td><td><div class="msg-name">Payment issue</div><div class="msg-sub"><span class="msg-pill msg-bad">Needs text</span> <span class="msg-pill msg-kind">Hospitable only: no event in its API</span></div></td><td>New payment issue</td><td>–</td><td><span class="msg-pill msg-kind">Template</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="msg-section">
+    <h2>Next 7 days</h2>
+    <div class="msg-feed"><ul>
+      <li><span class="msg-when">Tue Dec 8<br>6 PM</span><span class="is-muted">Trash collection tomorrow · nobody stays that night</span><span class="msg-pill msg-kind">Skipped</span></li>
+      <li><span class="msg-when">Wed Dec 9<br>6 PM</span><span class="is-muted">Restaurant tips → Maria L. · off here, Hospitable sends it</span><span class="msg-pill msg-warn">Hospitable</span></li>
+      <li><span class="msg-when">Thu Dec 10<br>11 AM</span><span>Check-out instructions → Maria L.</span><span class="msg-pill msg-auto">Auto-send</span></li>
+      <li><span class="msg-when">Fri Dec 11<br>6 PM</span><span class="is-muted">Restaurant tips → James K. · off here, Hospitable sends it</span><span class="msg-pill msg-warn">Hospitable</span></li>
+      <li><span class="msg-when">Sat Dec 12<br>11 AM</span><span>Check-out instructions → James K.</span><span class="msg-pill msg-auto">Auto-send</span></li>
+    </ul></div>
+    <p class="msg-hint">The “Hospitable” rows come from Hospitable's own schedule for each stay, so you can see both systems in one list and nothing goes out twice.</p>
+  </div>
+</section>
+
+<!-- ============ 3. Message editor (template) ============ -->
+<section class="screen set" id="edit">
+  <p class="mock-note">Mock-up 3 of 4 · Message editor. Text is your Hospitable message, copied exactly.</p>
+  <div class="set-head">
+    <nav class="set-crumbs" aria-label="Breadcrumb"><a href="#properties">Settings</a> › <a href="#properties">Properties</a> › <a href="#home">The Craftsman House</a> › <span>Check-in instructions</span></nav>
+    <div class="btn-row"><h1 class="display">Check-in instructions</h1><button class="msg-switch" role="switch" aria-checked="false" onclick="flip(event,this)" aria-label="Message on or off" style="margin-left:auto"></button><span class="muted small">Off</span></div>
+  </div>
+  <div class="msg-editor">
+    <form class="msg-form" onsubmit="return false">
+      <div class="msg-row"><span class="msg-label">Kind</span>
+        <div class="msg-seg"><button type="button" aria-pressed="true">Template</button><button type="button" aria-pressed="false" onclick="go('ai')"><svg class="msg-spark" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.94 15.5A2 2 0 0 0 8.5 14.06l-6.14-1.58a.5.5 0 0 1 0-.96L8.5 9.94A2 2 0 0 0 9.94 8.5l1.58-6.14a.5.5 0 0 1 .96 0L14.06 8.5A2 2 0 0 0 15.5 9.94l6.14 1.58a.5.5 0 0 1 0 .96L15.5 14.06a2 2 0 0 0-1.44 1.44l-1.58 6.14a.5.5 0 0 1-.96 0z"/></svg> AI-written</button></div>
+      </div>
+      <div class="msg-row"><span class="msg-label">Send</span>
+        <div class="msg-sentence">
+          <input type="number" value="4" aria-label="Amount">
+          <select aria-label="Unit"><option>days</option><option>hours</option><option>minutes</option></select>
+          <select aria-label="Before or after"><option>before</option><option>after</option></select>
+          <select aria-label="Event"><option>check-in</option><option>check-out</option><option>booking</option><option>every week on…</option><option>reservation changed</option><option>new inquiry</option><option>request to book</option></select>
+          <span>at</span><select aria-label="Time"><option>4 PM</option></select>
+        </div>
+        <span class="msg-hint">Reads: “4 days before check-in, at 4 PM.” <button type="button" class="link-btn">+ Only if…</button> (open night before, returning guest…)</span>
+      </div>
+      <div class="msg-row"><span class="msg-label">Mode</span>
+        <div class="msg-seg"><button type="button" aria-pressed="false">Suggest: I OK each one</button><button type="button" aria-pressed="true">Auto-send</button></div>
+      </div>
+      <div class="msg-row"><label for="t">Message</label>
+        <textarea id="t" class="msg-text">Hi %guest_first_name%!
+
+This is Felipe, your host for your upcoming stay at %listing_name%!
+Here are your check-in instructions:
+
+Check-in: %check_in% at %check_in_hour% (unless we agreed otherwise).
+Check-out: %check_out% at %check_out_hour% (no exceptions).
+
+📍 3234 S Pearl St, Englewood, CO 80113
+The house has a RED DOOR.
+
+🅿️ Parking: the driveway (preferred) or the street in front of the house. Both are free.
+
+🔑 Getting in
+1. Press ⌂ (bottom left) to light up the keypad.
+2. Enter your code: %smartlock_code%
+
+Any questions? Don't hesitate to reach out through the app or phone!</textarea>
+        <span class="msg-hint">Click to insert:</span>
+        <div class="msg-fields">
+          <button type="button" class="msg-field">Guest first name</button>
+          <button type="button" class="msg-field">Home name</button>
+          <button type="button" class="msg-field">Check-in date</button>
+          <button type="button" class="msg-field">Check-in time</button>
+          <button type="button" class="msg-field">Check-out date</button>
+          <button type="button" class="msg-field">Check-out time</button>
+          <button type="button" class="msg-field is-warn" title="From Hospitable at send time">Door code ⚠</button>
+          <button type="button" class="msg-field">City</button>
+          <button type="button" class="msg-field">Booking site</button>
+          <button type="button" class="msg-field">Guests</button>
+          <button type="button" class="msg-field">Your first name</button>
+          <button type="button" class="msg-field">+ Home field (Wi-Fi, parking…)</button>
+        </div>
+        <span class="msg-hint">⚠ Door code comes from Hospitable when the message goes out. If there's no code, it waits for your OK; it never sends a blank.</span>
+      </div>
+      <div class="msg-row"><span class="msg-label">Photos</span>
+        <div class="btn-row"><button type="button" class="btn btn-small">+ Add photo</button><span class="msg-hint">Sent with the message (Cottage uses this for the gate photo).</span></div>
+      </div>
+      <div class="msg-row"><span class="msg-label">Homes</span>
+        <div class="btn-row"><span class="msg-tag-x">The Craftsman House</span><button type="button" class="link-btn">Copy to Charming Cottage</button></div>
+      </div>
+      <div class="btn-row"><button class="btn btn-send">Save</button><button type="button" class="link-btn" onclick="go('home')">Cancel</button><button type="button" class="link-btn btn-danger" style="margin-left:auto">Delete</button></div>
+    </form>
+
+    <aside class="msg-side">
+      <div class="msg-preview">
+        <div class="btn-row"><strong>Preview</strong><select class="msg-input" aria-label="Stay to preview" style="margin-left:auto"><option>Maria L., Dec 9 – 11</option><option>James K., Dec 11 – 13</option></select></div>
+        <div class="msg-bubble">Hi <mark>Maria</mark>!
+
+This is Felipe, your host for your upcoming stay at <mark>The Craftsman House</mark>!
+Here are your check-in instructions:
+
+Check-in: <mark>Wednesday, December 9</mark> at <mark>3 PM</mark> (unless we agreed otherwise).
+Check-out: <mark>Friday, December 11</mark> at <mark>11 AM</mark> (no exceptions).
+
+📍 3234 S Pearl St, Englewood, CO 80113
+The house has a RED DOOR.
+
+🅿️ Parking: the driveway (preferred) or the street in front of the house. Both are free.
+
+🔑 Getting in
+1. Press ⌂ (bottom left) to light up the keypad.
+2. Enter your code: <mark class="is-warn">from Hospitable at send time</mark>
+
+Any questions? Don't hesitate to reach out through the app or phone!</div>
+        <span class="msg-hint">Would go out Sat Dec 5, 4 PM (today), if this message were on.</span>
+      </div>
+      <div class="msg-check">
+        <strong>Switch from Hospitable</strong>
+        <ol>
+          <li><input type="checkbox" checked aria-label="Done"><span>Preview it with a real stay (above)</span></li>
+          <li><input type="checkbox" aria-label="Done"><span>Turn <em>Check-in instructions</em> <strong>off in Hospitable</strong>. Savannah checks: Hospitable still has it lined up for 2 stays.</span></li>
+          <li><input type="checkbox" aria-label="Done" disabled><span>Turn it <strong>on here</strong></span></li>
+        </ol>
+      </div>
+    </aside>
+  </div>
+</section>
+
+<!-- ============ 4. AI-written message ============ -->
+<section class="screen set" id="ai">
+  <p class="mock-note">Mock-up 4 of 4 · An AI-written message. You write instructions; Claude writes each message at send time. New ones start in Suggest.</p>
+  <div class="set-head">
+    <nav class="set-crumbs" aria-label="Breadcrumb"><a href="#properties">Settings</a> › <a href="#properties">Properties</a> › <a href="#home">The Craftsman House</a> › <span>Weather and seasonal note</span></nav>
+    <div class="btn-row"><h1 class="display">Weather and seasonal note</h1><button class="msg-switch" role="switch" aria-checked="false" onclick="flip(event,this)" aria-label="Message on or off" style="margin-left:auto"></button><span class="muted small">Off</span></div>
+  </div>
+  <div class="msg-editor">
+    <form class="msg-form" onsubmit="return false">
+      <div class="msg-row"><span class="msg-label">Kind</span>
+        <div class="msg-seg"><button type="button" aria-pressed="false" onclick="go('edit')">Template</button><button type="button" aria-pressed="true"><svg class="msg-spark" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.94 15.5A2 2 0 0 0 8.5 14.06l-6.14-1.58a.5.5 0 0 1 0-.96L8.5 9.94A2 2 0 0 0 9.94 8.5l1.58-6.14a.5.5 0 0 1 .96 0L14.06 8.5A2 2 0 0 0 15.5 9.94l6.14 1.58a.5.5 0 0 1 0 .96L15.5 14.06a2 2 0 0 0-1.44 1.44l-1.58 6.14a.5.5 0 0 1-.96 0z"/></svg> AI-written</button></div>
+      </div>
+      <div class="msg-row"><span class="msg-label">Send</span>
+        <div class="msg-sentence"><input type="number" value="1" aria-label="Amount"><select aria-label="Unit"><option>day</option></select><select aria-label="Before or after"><option>before</option></select><select aria-label="Event"><option>check-in</option></select><span>at</span><select aria-label="Time"><option>10 AM</option></select></div>
+      </div>
+      <div class="msg-row"><span class="msg-label">Mode</span>
+        <div class="msg-seg"><button type="button" aria-pressed="true">Suggest: I OK each one</button><button type="button" aria-pressed="false">Auto-send</button></div>
+      </div>
+      <div class="msg-row"><label for="ins">Instructions for Claude</label>
+        <textarea id="ins" class="msg-text" style="min-height:140px">Look at the forecast for their stay. If snow or a big storm is coming, tell them about parking and the driveway. Between May and November, mention the South Pearl Street Farmers Market on Sundays. Otherwise, a short warm hello. Max 80 words.</textarea>
+      </div>
+      <div class="msg-grid2">
+        <div class="msg-row"><span class="msg-label">Tone</span><select class="msg-input"><option>Warm, like my replies</option><option>Short and practical</option></select></div>
+        <div class="msg-row"><span class="msg-label">Max length</span><select class="msg-input"><option>80 words</option><option>120 words</option></select></div>
+      </div>
+      <div class="msg-row"><span class="msg-label">Must include</span><div class="msg-tags"><span class="msg-tag-x">Guest first name ×</span><span class="msg-tag-x">My first name ×</span><button type="button" class="link-btn">+ Add</button></div></div>
+      <div class="msg-row"><span class="msg-label">Never say</span><div class="msg-tags"><span class="msg-tag-x">Discounts ×</span><span class="msg-tag-x">Early or late check-in ×</span><button type="button" class="link-btn">+ Add</button></div></div>
+      <div class="msg-row"><span class="msg-label">If Claude can't write it</span><div class="msg-seg"><button type="button" aria-pressed="true">Hold for my OK</button><button type="button" aria-pressed="false">Send a backup template</button></div></div>
+      <div class="msg-row"><span class="msg-label">Always checked before anything goes out</span><ul class="msg-hint" style="margin:0;padding-left:20px;display:grid;gap:4px">
+        <li>Under the length limit</li>
+        <li>Door codes, addresses, times and dates only from Savannah's fields, never made up</li>
+        <li>No promises unless the instructions allow them</li>
+        <li>Same language as the guest</li></ul></div>
+      <div class="btn-row"><button class="btn btn-send">Save</button><button type="button" class="link-btn" onclick="go('home')">Cancel</button></div>
+    </form>
+    <aside class="msg-side">
+      <div class="msg-preview">
+        <div class="btn-row"><strong>Try it</strong><select class="msg-input" aria-label="Stay to preview" style="margin-left:auto"><option>Maria L., Dec 9 – 11</option></select></div>
+        <div class="msg-bubble">Hi Maria! Quick heads-up before you arrive Wednesday: … <span class="muted">(Claude writes this when you press Write a sample.)</span></div>
+        <div class="btn-row"><button class="btn btn-small"><svg class="msg-spark" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.94 15.5A2 2 0 0 0 8.5 14.06l-6.14-1.58a.5.5 0 0 1 0-.96L8.5 9.94A2 2 0 0 0 9.94 8.5l1.58-6.14a.5.5 0 0 1 .96 0L14.06 8.5A2 2 0 0 0 15.5 9.94l6.14 1.58a.5.5 0 0 1 0 .96L15.5 14.06a2 2 0 0 0-1.44 1.44l-1.58 6.14a.5.5 0 0 1-.96 0z"/></svg> Write a sample</button><span class="msg-hint">Uses the stay, home fields, the chat so far and your writing style.</span></div>
+        <div class="btn-row"><span class="msg-pill msg-auto">✓ 62 words</span><span class="msg-pill msg-auto">✓ No made-up facts</span><span class="msg-pill msg-auto">✓ English</span></div>
+      </div>
+    </aside>
+  </div>
+</section>
+
+  </main>
+</div>
+<script>
+function go(id){ location.hash = id }
+function show(){ const id = (location.hash || '#properties').slice(1); document.querySelectorAll('.screen').forEach(s => s.classList.toggle('is-on', s.id === id)); window.scrollTo(0,0) }
+function flip(e, b){ e.stopPropagation(); if (b.disabled) return; const on = b.getAttribute('aria-checked') !== 'true'; b.setAttribute('aria-checked', on); b.setAttribute('aria-label', on ? 'On' : 'Off'); const row = b.closest('tr'); if (row) row.classList.toggle('is-off', !on) }
+addEventListener('hashchange', show); show()
+</script>
+</body>
+</html>
