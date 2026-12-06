@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowDownLeft, ArrowUpRight, Check, CircleAlert, CircleCheck, History, Lightbulb, Link2, Undo2, UserRound, CreditCard, Landmark, RefreshCw, Scale, Search, Settings2, Sparkles, Split, Wand2, Zap } from 'lucide-react'
+import { Check, CircleAlert, CircleCheck, History, Lightbulb, Link2, Undo2, UserRound, CreditCard, Landmark, RefreshCw, Scale, Search, Settings2, Sparkles, Split, Wand2, Zap } from 'lucide-react'
 import {
   api, ApiError, money, shortDate, timeAgo, type BalanceCheck, type BooksSummary, type LedgerAccount, type Txn,
   type RuleMode,
@@ -152,12 +152,12 @@ function MonthTile({ s }: { s: BooksSummary }) {
   )
 }
 
+/** "Repairs & maintenance:Cleaning" reads as "Repairs & maintenance: Cleaning". Display only. */
+const catLabel = (c: string) => c.replace(/:(?=\S)/g, ': ')
+
 function Amount({ cents }: { cents: number }) {
   return (
-    <span className={`amount ${cents > 0 ? 'amount-in' : 'amount-out'}`}>
-      {cents > 0 ? <ArrowDownLeft size={15} aria-hidden="true" /> : <ArrowUpRight size={15} aria-hidden="true" />}
-      {money(cents, true)}
-    </span>
+    <span className={`amount ${cents > 0 ? 'amount-in' : 'amount-out'}`}>{money(cents, true)}</span>
   )
 }
 
@@ -318,6 +318,10 @@ function AllList({ accounts, onChange }: { accounts: LedgerAccount[]; onChange: 
         {(q || month) && <button className="link-btn" onClick={() => { setQ(''); setMonth('') }}>Clear</button>}
       </div>
       {data && <p className="muted small">{data.total} transactions</p>}
+      <div className="ledger">
+      <div className="ledger-head" aria-hidden="true">
+        <span>Date</span><span>Description</span><span>Category</span><span>Amount</span>
+      </div>
       <ul className="txn-list">
         {data?.items.map((t) => (
           <li key={t.id} className={`txn-row ${splitting === t.id ? 'is-splitting' : ''}`}>
@@ -341,8 +345,9 @@ function AllList({ accounts, onChange }: { accounts: LedgerAccount[]; onChange: 
                 <Split size={13} aria-hidden="true" /> {t.splits[0].category.split(':').pop()}{t.splits.length > 1 ? ` + ${t.splits.length - 1} more` : ''}
               </button>
             ) : (
-              <button className={`cat-pill ${t.category ? '' : 'cat-empty'} ${t.needs_review ? 'cat-review' : ''}`} onClick={() => setEditing(t.id)}>
-                {t.category || 'No category'}
+              <button className={`cat-pill ${t.category ? '' : 'cat-empty'} ${t.needs_review && t.category ? 'cat-review' : ''}`} onClick={() => setEditing(t.id)}
+                title={t.needs_review && t.category ? "Savannah's guess. Accept it under To review, or click to pick another." : undefined}>
+                {t.needs_review && t.category ? `Suggested: ${catLabel(t.category)}` : t.category ? catLabel(t.category) : 'No category'}
               </button>
             )}
             {t.source === 'journal' ? <span className="amount muted">—</span> : <Amount cents={t.amount_cents} />}
@@ -354,6 +359,7 @@ function AllList({ accounts, onChange }: { accounts: LedgerAccount[]; onChange: 
           </li>
         ))}
       </ul>
+      </div>
       {data && data.items.length < data.total && (
         <button className="btn" onClick={() => load(true)}>Show more</button>
       )}

@@ -199,9 +199,7 @@ function HistoryPanel({ s, files, onChange }: { s: BooksSummary | null; files: I
               <li key={i} className="txn-row">
                 <span className="txn-date">{shortDate(t.date)}</span>
                 <span className="txn-desc"><strong>{t.description}</strong><span className="muted small">{t.account}{t.category ? `, ${t.category}` : ''}</span></span>
-                <span className={`amount ${t.amount_cents > 0 ? 'amount-in' : 'amount-out'}`}>
-                  {t.amount_cents > 0 ? <ArrowDownLeft size={15} aria-hidden="true" /> : <ArrowUpRight size={15} aria-hidden="true" />}{money(t.amount_cents, true)}
-                </span>
+                <span className={`amount ${t.amount_cents > 0 ? 'amount-in' : 'amount-out'}`}>{money(t.amount_cents, true)}</span>
               </li>
             ))}
           </ul>
