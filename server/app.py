@@ -336,6 +336,7 @@ def inbox(view: str = "inbox", q: str = "", offset: int = 0, channel: str = "", 
         for d in db.exec(select(Draft).where(Draft.status.in_(["drafting", "ready", "error"]))).all()
     }
     states = _states(db)
+    sched = scheduled.status_by_reservation(db)
     rows = []
     for convo in conversations.load_all():
         msgs = convo.get("messages") or []
@@ -351,6 +352,7 @@ def inbox(view: str = "inbox", q: str = "", offset: int = 0, channel: str = "", 
             "last_role": last["role"], "last_body": last["body"][:160], "last_at": last["at"],
             "needs_reply": needs, "archived": archived,
             "draft_status": d.status if d and needs else "", "kind": r.get("kind", "stay"),
+            "scheduled": _sched_brief(sched.get(r["id"])),
         })
     waiting = sum(1 for x in rows if x["needs_reply"] and not x["archived"])
     archived_count = sum(1 for x in rows if x["archived"])
@@ -403,21 +405,28 @@ def set_state(body: StateBody, db: Session = Depends(require_login)):
     return {"ok": True, "changed": changed}
 
 
+def _sched_brief(x: dict | None) -> dict | None:
+    """What the inbox row needs: no message text."""
+    return {k: x[k] for k in ("state", "name", "early_checkin", "mode", "at")} if x else None
+
+
 def _conversation_json(reservation_id: str) -> dict:
     convo = conversations.load(reservation_id)
     if not convo:
         raise HTTPException(404, "Conversation not found.")
     d = sync.open_draft_for(reservation_id)
     needs, archived = False, False
-    if convo["messages"]:
-        with Session(engine) as db:
+    with Session(engine) as db:
+        if convo["messages"]:
             needs, archived = _inbox_flags(convo["messages"], db.get(ConvoState, reservation_id))
+        sched = scheduled.status_by_reservation(db).get(reservation_id)
     return {
         "reservation": convo["reservation"],
         "messages": convo["messages"][-200:],
         "draft": _draft_json(d) if d else None,
         "needs_reply": needs,
         "archived": archived,
+        "scheduled": sched,
     }
 
 

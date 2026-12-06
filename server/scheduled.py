@@ -535,6 +535,50 @@ def skip(send_id: int, db: Session = Depends(require_login)):
     return {"ok": True}
 
 
+def status_by_reservation(db: Session) -> dict[str, dict]:
+    """For the inbox: the one scheduled message that matters most for each stay.
+
+    Order: didn't send (error) > waiting for your OK > lined up (planned) > sent.
+    Uses the saved calendar copy only, so it never calls Hospitable.
+    """
+    from . import calendar_api
+
+    rules = {r.id: r for r in db.exec(select(ScheduledRule)).all()}
+    rank = {"error": 0, "waiting": 1, "planned": 2, "sent": 3}
+    out: dict[str, dict] = {}
+    today = date.today().isoformat()
+
+    def keep(rid: str, item: dict) -> None:
+        cur = out.get(rid)
+        if cur is None or rank[item["state"]] < rank[cur["state"]] or (
+                item["state"] == cur["state"] == "planned" and item["at"] < cur["at"]):
+            out[rid] = item
+
+    for x in db.exec(select(ScheduledSend).where(ScheduledSend.status != "skipped")).all():
+        if (x.arrival or "")[:10] < today:
+            continue  # the stay has started: an offer (sent or not) is no longer worth showing
+        r = rules.get(x.rule_id)
+        keep(x.reservation_id, {
+            "state": x.status if x.status in rank else "waiting", "name": r.name if r else "Scheduled message",
+            "early_checkin": bool(r and r.early_checkin), "mode": r.mode if r else "suggest",
+            "at": (x.sent_at.isoformat() if x.sent_at else x.due_at) or "", "send_id": x.id,
+            "text": x.text if x.status in ("waiting", "error") else "", "error": x.error,
+        })
+    cal = calendar_api._load()
+    if cal:
+        now = datetime.now()
+        done = {x.key for x in db.exec(select(ScheduledSend)).all()}
+        for p in plan(db, _stays(cal), now):
+            r, stay = p["rule"], p["stay"]
+            if p["due"] <= now or f"{r.id}:{stay['id']}" in done:
+                continue
+            keep(stay["id"], {
+                "state": "planned", "name": r.name, "early_checkin": r.early_checkin, "mode": r.mode,
+                "at": p["due"].isoformat(timespec="minutes"), "send_id": None, "text": "", "error": "",
+            })
+    return out
+
+
 def waiting_count(db: Session) -> int:
     return len(db.exec(select(ScheduledSend).where(ScheduledSend.status.in_(["waiting", "error"]))).all())
 

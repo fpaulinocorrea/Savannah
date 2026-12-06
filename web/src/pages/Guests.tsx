@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { Archive, ArchiveRestore, CalendarClock, ArrowLeft, Check, CheckCheck, CircleAlert, MessageCircle, RefreshCw, Search, Send, Sparkles, Undo2 } from 'lucide-react'
+import { AlarmClock, Archive, ArchiveRestore, CalendarClock, ArrowLeft, Check, CheckCheck, CircleAlert, MessageCircle, RefreshCw, Search, Send, Sparkles, Undo2 } from 'lucide-react'
 import {
   api, ApiError, channelOf, messageTime, platformName, stayDates, timeAgo, whenShort,
-  type Channel, type ConvoAction, type Conversation, type GuestsInfo, type InboxRow,
+  type Channel, type ConvoAction, type SchedBrief, type SchedStatus, type Conversation, type GuestsInfo, type InboxRow,
 } from '../api'
 
 // The Guests inbox: every conversation, newest first. On a computer the list and the
@@ -60,6 +60,58 @@ function PickOne() {
       <MessageCircle size={36} strokeWidth={1.5} aria-hidden="true" />
       <p>Pick a conversation to read it and reply.</p>
     </div>
+  )
+}
+
+// ---------- scheduled messages (early check-in offers) ----------
+
+const schedDay = (iso: string) => new Date(iso).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })
+const schedWhen = (iso: string) => new Date(iso).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+
+/** Small tag on a conversation: what's lined up for this stay. */
+function SchedTag({ s }: { s: SchedBrief }) {
+  if (s.state === 'waiting') return <span className="tag-wait"><AlarmClock size={12} aria-hidden="true" /> {s.name}: needs your OK</span>
+  if (s.state === 'error') return <span className="tag-bad"><CircleAlert size={12} aria-hidden="true" /> {s.name} didn't send</span>
+  if (s.state === 'sent') return <span className="tag-ready"><Check size={12} aria-hidden="true" /> {s.name} sent</span>
+  return <span className="tag-sched" title={`Goes out ${schedWhen(s.at)}${s.mode === 'auto' ? ' on its own' : ', after your OK'}`}><AlarmClock size={12} aria-hidden="true" /> {s.name} · {schedDay(s.at)}</span>
+}
+
+/** In the open conversation: the lined-up message, and Send / Skip when it's waiting for you. */
+function SchedStrip({ s, onDone }: { s: SchedStatus; onDone: () => void }) {
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState('')
+  async function act(fn: () => Promise<unknown>) {
+    setBusy(true); setMsg('')
+    try { await fn(); onDone() } catch (e) { setMsg((e as ApiError).message) }
+    setBusy(false)
+  }
+  const ready = (s.state === 'waiting' || s.state === 'error') && s.send_id != null
+  return (
+    <section className={`sched-strip is-${s.state}`} aria-label={s.name}>
+      <p className="sched-strip-head">
+        <AlarmClock size={16} aria-hidden="true" />
+        <span>
+          <strong>{s.name}</strong>{' '}
+          {s.state === 'planned' && <>lined up for {schedWhen(s.at)}. {s.mode === 'auto' ? 'It sends on its own.' : "You'll be asked to OK it then."}</>}
+          {s.state === 'waiting' && <>is ready to send.</>}
+          {s.state === 'error' && <>didn't send. {s.error}</>}
+          {s.state === 'sent' && <>sent {schedWhen(s.at)}.</>}
+          {' '}<Link to="/scheduled" className="sched-strip-link">See scheduled messages</Link>
+        </span>
+      </p>
+      {ready && (
+        <>
+          <p className="sched-strip-text">{s.text}</p>
+          {msg && <p className="error" role="alert">{msg}</p>}
+          <div className="sched-strip-acts">
+            <button className="btn btn-small btn-send" disabled={busy} onClick={() => act(() => api.schedSend(s.send_id!, s.text))}>
+              <Send size={15} aria-hidden="true" /> {busy ? 'Sending…' : 'Send offer'}
+            </button>
+            <button className="btn btn-small" disabled={busy} onClick={() => act(() => api.schedSkip(s.send_id!))}>Skip</button>
+          </div>
+        </>
+      )}
+    </section>
   )
 }
 
@@ -188,6 +240,7 @@ function InboxList({ openId, bump, onChanged }: { openId?: string; bump: number;
                   <ChannelTag platform={c.platform} />
                   {c.needs_reply && <span className="tag-wait">Needs reply</span>}
                   {c.draft_status === 'ready' && <span className="tag-ready"><Sparkles size={12} aria-hidden="true" /> Reply ready</span>}
+                  {c.scheduled && <SchedTag s={c.scheduled} />}
                 </span>
               </span>
             </Link>
@@ -281,6 +334,7 @@ function ConversationView({ id, claudeReady, onChanged, listActs }: { id: string
             ? <button className="btn btn-small" onClick={() => act('unarchive')} title="Move to inbox"><ArchiveRestore size={15} aria-hidden="true" /> <span>Move to inbox</span></button>
             : <button className="btn btn-small" onClick={() => act('archive')} title="Archive"><Archive size={15} aria-hidden="true" /> <span>Archive</span></button>}
       </div>
+      {c.scheduled && <SchedStrip key={`${c.scheduled.state}${c.scheduled.send_id ?? ''}`} s={c.scheduled} onDone={() => { load(false); onChanged() }} />}
       </div>
 
       <div className="convo-messages">

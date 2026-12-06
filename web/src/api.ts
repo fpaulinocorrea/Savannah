@@ -50,7 +50,11 @@ export type InboxRow = {
   reservation_id: string; guest_name: string; property_name: string; platform: string; channel?: Channel; photo?: string
   arrival: string; departure: string; last_role: 'guest' | 'host'; last_body: string; last_at: string
   needs_reply: boolean; archived: boolean; draft_status: '' | 'drafting' | 'ready' | 'error'; kind?: 'stay' | 'inquiry'
+  scheduled?: SchedBrief | null
 }
+/** The scheduled message that matters most for one stay (error > waiting for OK > lined up > sent). */
+export type SchedBrief = { state: 'planned' | 'waiting' | 'error' | 'sent'; name: string; early_checkin: boolean; mode: 'auto' | 'suggest'; at: string }
+export type SchedStatus = SchedBrief & { send_id: number | null; text: string; error: string }
 export type ConvoAction = 'archive' | 'unarchive' | 'replied' | 'unreplied'
 export type Conversation = {
   reservation: { id: string; guest_name: string; property_name: string; platform: string; arrival: string; departure: string; status: string; kind?: 'stay' | 'inquiry'; photo?: string }
@@ -58,6 +62,7 @@ export type Conversation = {
   draft: Draft | null
   needs_reply: boolean
   archived: boolean
+  scheduled?: SchedStatus | null
 }
 
 export function whenShort(iso: string) {
