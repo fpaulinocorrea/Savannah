@@ -1585,3 +1585,9 @@ a.app-card:hover { border-color: var(--line-strong); }
 .sched-offer-skip { font-size: 13px; }
 .sched-line { margin: 0; padding: 6px 20px; border-bottom: 1px solid var(--line); font-size: 13px; color: var(--stone); display: flex; align-items: center; gap: 6px; }
 @media (max-width: 760px) { .sched-offers, .sched-line { padding-left: 12px; padding-right: 12px; } }
+
+/* Idea icon: early check-in was possible for this stay */
+.early-ok { display: inline-flex; align-items: center; color: var(--gold-ink); flex: none; align-self: center; }
+.convo-head .early-ok { margin-left: auto; }
+.ch-chip-early { display: inline-flex; align-items: center; gap: 4px; }
+.ch-chip-early:not([aria-pressed="true"]) svg { color: var(--gold-ink); }

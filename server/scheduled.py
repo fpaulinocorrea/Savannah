@@ -1295,6 +1295,48 @@ def status_by_reservation(db: Session) -> dict[str, dict]:
     return out
 
 
+def early_eligible(db: Session, convos: list[dict]) -> set[str]:
+    """Stays (past and upcoming) where early check-in was possible: the early check-in offer's own conditions
+    (by default, the night before was empty) and nobody checking out that day.
+
+    Uses the saved calendar plus every booked conversation, so older stays are judged by the bookings Savannah
+    knows about. A home's first known stay is never counted, since nothing is known about the night before it."""
+    from . import calendar_api
+
+    cal = calendar_api._load()
+    since = (cal or {}).get("from", "") if cal else ""  # from here on the calendar is the truth (cancelled stays are gone)
+    by_id: dict[str, dict] = {}
+    for c in convos:
+        r = c.get("reservation") or {}
+        if since and (r.get("departure") or "")[:10] > since:
+            continue
+        if r.get("status") == "accepted" and r.get("arrival") and r.get("departure") and r.get("kind", "stay") == "stay":
+            by_id[r["id"]] = {"id": r["id"], "property_name": r.get("property_name", ""), "arrival": r["arrival"],
+                              "departure": r["departure"], "kind": "stay"}
+    if cal:
+        for st in _stays(cal):
+            if st.get("kind", "stay") == "stay":
+                by_id[st["id"]] = st
+    stays = list(by_id.values())
+    rule = next((r for r in db.exec(select(ScheduledRule).where(ScheduledRule.early_checkin == True)).all()), None)  # noqa: E712
+    conds = sorted({t.get("condition", "always") for t in _triggers(rule)} - {"always", "returning", "first_time"}) if rule else []
+    conds = conds or ["gap_before"]
+    first: dict[str, str] = {}
+    for st in stays:
+        h = st["property_name"]
+        first[h] = min(first.get(h, st["arrival"][:10]), st["arrival"][:10])
+    out = set()
+    for st in stays:
+        if st["arrival"][:10] == first[st["property_name"]]:
+            continue
+        try:
+            if any(condition_met(c, st, stays) for c in conds) and not same_day_turnover(st, stays):
+                out.add(st["id"])
+        except (KeyError, ValueError):
+            continue
+    return out
+
+
 def waiting_count(db: Session) -> int:
     return len(db.exec(select(ScheduledSend).where(ScheduledSend.status.in_(["waiting", "error"]))).all())
 

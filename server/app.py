@@ -329,7 +329,7 @@ def _channel(platform: str) -> str:
 
 
 @app.get("/api/guests/inbox")
-def inbox(view: str = "inbox", q: str = "", offset: int = 0, channel: str = "", db: Session = Depends(require_login)):
+def inbox(view: str = "inbox", q: str = "", offset: int = 0, channel: str = "", early: bool = False, db: Session = Depends(require_login)):
     """Every conversation, newest message first. view = inbox | archived. channel = airbnb | vrbo | direct (optional)."""
     open_drafts = {
         d.reservation_id: d
@@ -338,7 +338,9 @@ def inbox(view: str = "inbox", q: str = "", offset: int = 0, channel: str = "", 
     states = _states(db)
     sched = scheduled.status_by_reservation(db)
     rows = []
-    for convo in conversations.load_all():
+    convos = conversations.load_all()
+    eligible = scheduled.early_eligible(db, convos)
+    for convo in convos:
         msgs = convo.get("messages") or []
         if not msgs:
             continue
@@ -353,6 +355,7 @@ def inbox(view: str = "inbox", q: str = "", offset: int = 0, channel: str = "", 
             "needs_reply": needs, "archived": archived,
             "draft_status": d.status if d and needs else "", "kind": r.get("kind", "stay"),
             "scheduled": _sched_brief(sched.get(r["id"])),
+            "early_ok": r["id"] in eligible,
         })
     waiting = sum(1 for x in rows if x["needs_reply"] and not x["archived"])
     archived_count = sum(1 for x in rows if x["archived"])
@@ -364,8 +367,11 @@ def inbox(view: str = "inbox", q: str = "", offset: int = 0, channel: str = "", 
         rows = [x for x in rows if ql in x["guest_name"].lower() or ql in x["property_name"].lower()]
     if channel:
         rows = [x for x in rows if x["channel"] == channel]
+    early_count = sum(1 for x in rows if x["early_ok"])
+    if early:
+        rows = [x for x in rows if x["early_ok"]]
     rows.sort(key=lambda x: _when(x["last_at"]), reverse=True)
-    return {"total": len(rows), "waiting": waiting, "archived": archived_count, "items": rows[offset : offset + 60]}
+    return {"total": len(rows), "waiting": waiting, "archived": archived_count, "early": early_count, "items": rows[offset : offset + 60]}
 
 
 class StateBody(BaseModel):
@@ -420,6 +426,7 @@ def _conversation_json(reservation_id: str) -> dict:
         if convo["messages"]:
             needs, archived = _inbox_flags(convo["messages"], db.get(ConvoState, reservation_id))
         sched = scheduled.status_by_reservation(db).get(reservation_id)
+        early_ok = reservation_id in scheduled.early_eligible(db, conversations.load_all())
     return {
         "reservation": convo["reservation"],
         "messages": convo["messages"][-200:],
@@ -427,6 +434,7 @@ def _conversation_json(reservation_id: str) -> dict:
         "needs_reply": needs,
         "archived": archived,
         "scheduled": sched,
+        "early_ok": early_ok,
     }
 
 

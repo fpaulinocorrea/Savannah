@@ -51,6 +51,7 @@ export type InboxRow = {
   arrival: string; departure: string; last_role: 'guest' | 'host'; last_body: string; last_at: string
   needs_reply: boolean; archived: boolean; draft_status: '' | 'drafting' | 'ready' | 'error'; kind?: 'stay' | 'inquiry'
   scheduled?: SchedBrief | null
+  early_ok?: boolean  // early check-in was (or is) possible for this stay
 }
 /** The scheduled message that matters most for one stay (error > waiting for OK > lined up > sent). */
 export type SchedBrief = { state: 'planned' | 'waiting' | 'error' | 'sent'; name: string; early_checkin: boolean; mode: 'auto' | 'suggest'; at: string }
@@ -65,6 +66,7 @@ export type Conversation = {
   needs_reply: boolean
   archived: boolean
   scheduled?: SchedStatus | null
+  early_ok?: boolean
 }
 
 export function whenShort(iso: string) {
@@ -304,9 +306,9 @@ export const api = {
   guests: () => request<GuestsInfo>('GET', '/guests'),
   checkNow: () => request('POST', '/guests/check'),
   learn: () => request('POST', '/guests/learn'),
-  inbox: (view: 'inbox' | 'archived', q = '', offset = 0, channel: Channel | '' = '') =>
-    request<{ total: number; waiting: number; archived: number; items: InboxRow[] }>(
-      'GET', `/guests/inbox?view=${view}&q=${encodeURIComponent(q)}&offset=${offset}${channel ? `&channel=${channel}` : ''}`,
+  inbox: (view: 'inbox' | 'archived', q = '', offset = 0, channel: Channel | '' = '', early = false) =>
+    request<{ total: number; waiting: number; archived: number; early: number; items: InboxRow[] }>(
+      'GET', `/guests/inbox?view=${view}&q=${encodeURIComponent(q)}&offset=${offset}${channel ? `&channel=${channel}` : ''}${early ? '&early=true' : ''}`,
     ),
   convoState: (ids: string[], action: ConvoAction) => request<{ ok: boolean; changed: number }>('POST', '/guests/state', { ids, action }),
   conversation: (reservationId: string, fresh = false) =>

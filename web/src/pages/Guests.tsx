@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { AlarmClock, Archive, DoorOpen, ArchiveRestore, CalendarClock, ArrowLeft, Check, CheckCheck, CircleAlert, MessageCircle, RefreshCw, Search, Send, Sparkles, Undo2 } from 'lucide-react'
+import { AlarmClock, Archive, DoorOpen, Lightbulb, ArchiveRestore, CalendarClock, ArrowLeft, Check, CheckCheck, CircleAlert, MessageCircle, RefreshCw, Search, Send, Sparkles, Undo2 } from 'lucide-react'
 import {
   api, ApiError, channelOf, messageTime, platformName, stayDates, timeAgo, whenShort,
   type Channel, type ConvoAction, type SchedBrief, type SchedReady, type SchedStatus, type Conversation, type GuestsInfo, type InboxRow,
@@ -127,6 +127,12 @@ function SchedStrip({ s, reservationId, onInsert, onDone }: {
   )
 }
 
+/** Idea icon: early check-in was (or is) possible for this stay. */
+function EarlyIcon() {
+  const tip = 'Eligible for early check-in: the night before was empty and nobody checked out that day'
+  return <span className="early-ok" title={tip}><Lightbulb size={15} aria-hidden="true" /><span className="sr-only">{tip}</span></span>
+}
+
 // ---------- the list ----------
 
 const CHANNELS: { key: Channel | ''; label: string }[] = [
@@ -145,14 +151,15 @@ function InboxList({ openId, bump, onChanged }: { openId?: string; bump: number;
   const [view, setView] = useState<'inbox' | 'archived'>('inbox')
   const [q, setQ] = useState('')
   const [channel, setChannel] = useState<Channel | ''>('')
-  const [data, setData] = useState<{ total: number; waiting: number; archived: number; items: InboxRow[] } | null>(null)
+  const [early, setEarly] = useState(false)  // only stays where early check-in was possible
+  const [data, setData] = useState<{ total: number; waiting: number; archived: number; early: number; items: InboxRow[] } | null>(null)
   const [picked, setPicked] = useState<Set<string>>(new Set())
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState('')
 
   const load = useCallback(() => {
-    api.inbox(view, q, 0, channel).then(setData).catch(() => {})
-  }, [view, q, channel])
+    api.inbox(view, q, 0, channel, early).then(setData).catch(() => {})
+  }, [view, q, channel, early])
 
   useEffect(() => {
     const first = setTimeout(load, q ? 250 : 0)
@@ -202,6 +209,10 @@ function InboxList({ openId, bump, onChanged }: { openId?: string; bump: number;
               {c.label}
             </button>
           ))}
+          <button type="button" className="ch-chip ch-chip-early" aria-pressed={early} onClick={() => setEarly((x) => !x)}
+            title="Stays where early check-in was possible: the night before was empty and nobody checked out that day">
+            <Lightbulb size={14} aria-hidden="true" /> Early check-in{data ? ` ${data.early}` : ''}
+          </button>
         </div>
         {items.length > 0 && (
           <div className={`bulk-bar ${picked.size ? 'is-on' : ''}`}>
@@ -244,6 +255,7 @@ function InboxList({ openId, bump, onChanged }: { openId?: string; bump: number;
               <span className="convo-main">
                 <span className="convo-top">
                   <strong>{c.guest_name}</strong>
+                  {c.early_ok && <EarlyIcon />}
                   <span className="convo-time">{whenShort(c.last_at)}</span>
                 </span>
                 <span className="convo-home">{c.kind === 'inquiry' && <span className="tag-ask">Asking</span>}{c.property_name}{c.arrival ? `, ${stayDates(c.arrival, c.departure)}` : ''}</span>
@@ -335,6 +347,7 @@ function ConversationView({ id, claudeReady, onChanged, listActs }: { id: string
           <strong>{r.guest_name}</strong>
           <span className="muted small">{r.kind === 'inquiry' && <span className="tag-ask">Asking, not booked yet</span>}{r.property_name}{r.arrival ? `, ${stayDates(r.arrival, r.departure)}` : ''}</span>
         </div>
+        {c.early_ok && <EarlyIcon />}
         <ChannelTag platform={r.platform} />
       </header>
       <div className="convo-head-acts">
