@@ -517,6 +517,38 @@ def freedom_2024_fixes_2026_12(db: Session) -> str:
     return "done: " + "; ".join(done) if done else "nothing matched: no changes"
 
 
+def freedom_dec2024_owner_draw_2026_12(db: Session) -> str:
+    """The 2nd $6,446.76 FirstBank debit on Dec 2, 2024 (Felipe, Dec 6, 2026).
+    It really left FirstBank 6238: with it, the account tracks the bank to its close ($0.00 on May 21, 2026,
+    then $35.61 sent in to close it). But Freedom never applied it to loan 2371: the 2024 and 2025 Forms 1098,
+    every 2025–2026 statement (loan and escrow to the cent) and $0.00 unapplied funds all agree.
+    Where it went is unconfirmed, so it's booked as an owner draw: FirstBank closes at $0, and the loan,
+    interest and escrow stay as Freedom reports them."""
+    import datetime as _dt
+
+    bank = db.exec(select(LedgerAccount).where(LedgerAccount.name.startswith("AcquaReal Checking (6238)"))).first()
+    draws = db.exec(select(LedgerAccount).where(LedgerAccount.name == "Owner draws")).first()
+    if not (bank and draws):
+        return "skipped: accounts not as expected"
+    dups = [t for t in db.exec(select(Txn).where(Txn.date == _dt.date(2024, 12, 2), Txn.amount_cents == -644676,
+                                                Txn.account_id == bank.id, Txn.hidden == True)).all()  # noqa: E712
+            if "2nd copy" in t.description]
+    if len(dups) != 1:
+        return f"skipped: expected 1 hidden 2nd copy, found {len(dups)}"
+    if _debit(db, bank.id) != 644676:
+        return f"skipped: FirstBank balance is ${_debit(db, bank.id) / 100:,.2f}, not $6,446.76"
+    t = dups[0]
+    for p in db.exec(select(TxnSplit).where(TxnSplit.txn_id == t.id)).all():
+        db.delete(p)
+    t.hidden, t.needs_review = False, False
+    t.category_id, t.category_source = draws.id, "you"
+    t.description = ("Freedom Mortgage MTG PYMTS FREEDOM (2nd debit: left FirstBank but never reached loan 2371; "
+                     "where it went is unconfirmed, booked as owner draw Dec 6, 2026)")
+    db.add(t)
+    db.commit()
+    return f"done: txn {t.id} is an owner draw; FirstBank 6238 now ${_debit(db, bank.id) / 100:,.2f}"
+
+
 FIXUPS = [
     ("card_3572_is_qb_card_2026_11", card_3572_is_qb_card_2026_11),  # first: the heat pump charge moves
     ("heat_pump_2026_11", heat_pump_2026_11),
@@ -532,6 +564,7 @@ FIXUPS = [
     ("mortgage_statements_2026_12", mortgage_statements_2026_12),
     ("mortgage_statements_more_2026_12", mortgage_statements_more_2026_12),
     ("freedom_2024_fixes_2026_12", freedom_2024_fixes_2026_12),
+    ("freedom_dec2024_owner_draw_2026_12", freedom_dec2024_owner_draw_2026_12),  # after the 2nd copy was hidden
 ]
 
 
