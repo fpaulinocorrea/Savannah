@@ -305,6 +305,22 @@ def set_category(txn_id: int, body: CategoryBody, db: Session = Depends(require_
     return {"ok": True, "also_sorted": also}
 
 
+@router.post("/api/books/transactions/{txn_id}/review")
+def back_to_review(txn_id: int, db: Session = Depends(require_login)):
+    """Undo how a transaction was filed: it goes back to To review, with its old category as the suggestion."""
+    t = db.get(Txn, txn_id)
+    if not t:
+        raise HTTPException(404, "That transaction is gone. Refresh the page.")
+    if t.source == "journal":
+        raise HTTPException(422, "Journal entries from QuickBooks can't be sent to review.")
+    if t.category_source in ("split", "rule-split", "qb-split"):
+        set_splits(db, t, [])
+    t.category_source, t.needs_review = "", True
+    db.add(t)
+    db.commit()
+    return {"ok": True}
+
+
 class SplitLine(BaseModel):
     category_id: int
     amount_cents: int
@@ -588,6 +604,8 @@ def balance_check(db: Session = Depends(require_login)):
                 if debit.get(a.id, 0) + mine == chase:
                     suggestion = {"id": a.id, "name": a.name}
                     break
+        waiting = _in_transit(db, b.ledger_account_id, accounts) if mine != chase and not suggestion else []
+        waiting_ok = bool(waiting) and sum(w["cents"] for w in waiting) == chase - mine
         shown = (lambda v: -v) if card else (lambda v: v)  # cards: show what you owe as a positive number
         out.append({
             "bank_account_id": b.id, "name": f"{b.name} ••{b.mask}", "card": card,
@@ -595,7 +613,39 @@ def balance_check(db: Session = Depends(require_login)):
             "difference_cents": shown(mine) - shown(chase), "matches": mine == chase and not twice, "counted_twice": twice,
             "balance_at": b.balance_at.isoformat() if b.balance_at else None, "suggestion": suggestion,
             "left_out": False, "full_history": b.full_history, "in_quickbooks": ledger.source == "quickbooks",
+            "waiting": [
+                {"id": w["t"].id, "date": w["t"].date.isoformat(), "description": w["t"].merchant or w["t"].description,
+                 "amount_cents": w["t"].amount_cents, "other": w["other"]}
+                for w in waiting
+            ] if waiting_ok else [],
         })
+    return out
+
+
+def _in_transit(db: Session, acct_id: int, accounts: dict) -> list[dict]:
+    """Transfers between two of your accounts where only one bank has posted its half so far
+    (a card payment shows on the card a day before it leaves checking). Each item's `cents` is how
+    much this account's balance at the bank differs from Savannah's because of it, until the other half arrives."""
+    from datetime import timedelta as _td
+
+    since = date.today() - _td(days=10)
+    money = {a.id for a in accounts.values() if is_money_account(a.type)}
+    recent = db.exec(select(Txn).where(Txn.source == "plaid", Txn.hidden == False, Txn.date >= since - _td(days=5))).all()  # noqa: E712
+
+    def twin(t: Txn, on: set[int]) -> bool:
+        return any(u.id != t.id and u.account_id in on and u.amount_cents == -t.amount_cents
+                   and abs((u.date - t.date).days) <= 5 for u in recent)
+
+    out = []
+    for t in recent:
+        if t.date < since:
+            continue
+        # Posted here, filed as "counted on the other account", but the other account hasn't posted it yet.
+        if t.account_id == acct_id and t.category_id == acct_id and not twin(t, money - {acct_id}):
+            out.append({"t": t, "cents": t.amount_cents, "other": ""})
+        # Posted on another account and filed against this one, but this bank hasn't posted it yet.
+        elif t.account_id != acct_id and t.category_id == acct_id and t.account_id in money and not twin(t, {acct_id}):
+            out.append({"t": t, "cents": t.amount_cents, "other": accounts[t.account_id].name})
     return out
 
 

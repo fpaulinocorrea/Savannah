@@ -218,6 +218,7 @@ export type BalanceCheck = {
   bank_account_id: string; name: string; card: boolean; ledger_name: string
   chase_cents: number; savannah_cents: number; difference_cents: number; matches: boolean
   balance_at: string | null; suggestion: { id: number; name: string; why?: string } | null; left_out: boolean; full_history: boolean
+  waiting?: { id: number; date: string; description: string; amount_cents: number; other: string }[]
   counted_twice?: boolean; in_quickbooks?: boolean
 }
 export type ReportConfig = {
@@ -378,6 +379,7 @@ export const api = {
     ),
   setCategory: (id: number, category_id: number, always = false, match = '', mode: RuleMode = 'auto') =>
     request<{ ok: boolean; also_sorted: number }>('POST', `/books/transactions/${id}/category`, { category_id, always, match, mode }),
+  backToReview: (id: number) => request<{ ok: boolean }>('POST', `/books/transactions/${id}/review`),
   setRuleMode: (id: number, mode: RuleMode) => request<{ ok: boolean; filed: number }>('POST', `/books/rules/${id}/mode`, { mode }),
   rules: () => request<Rule[]>('GET', '/books/rules'),
   splitTxn: (id: number, lines: { category_id: number; amount_cents: number; memo: string }[], remember: boolean, match: string) =>

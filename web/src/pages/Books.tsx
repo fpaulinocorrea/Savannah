@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Check, CircleAlert, CircleCheck, History, Lightbulb, Link2, Undo2, UserRound, CreditCard, Landmark, RefreshCw, Scale, Search, Settings2, Sparkles, Split, Wand2, Zap } from 'lucide-react'
+import { Check, CircleAlert, CircleCheck, Clock, History, Lightbulb, Link2, Pencil, Undo2, X, UserRound, CreditCard, Landmark, RefreshCw, Scale, Search, Settings2, Sparkles, Split, Wand2, Zap } from 'lucide-react'
 import {
   api, ApiError, money, shortDate, timeAgo, type BalanceCheck, type BooksSummary, type LedgerAccount, type Txn,
   type RuleMode,
@@ -300,10 +300,43 @@ function AllList({ accounts, onChange }: { accounts: LedgerAccount[]; onChange: 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [q, month])
 
-  async function change(t: Txn, id: number) {
-    await api.setCategory(t.id, id).catch(() => {})
+  const [rowMsg, setRowMsg] = useState<{ id: number; text: string; undo?: () => void; bad?: boolean } | null>(null)
+  const patch = (id: number, p: Partial<Txn>) =>
+    setData((d) => d && { ...d, items: d.items.map((x) => (x.id === id ? { ...x, ...p } : x)) })
+
+  async function change(t: Txn, id: number, quiet = false) {
+    if (id === t.category_id && !t.needs_review) { setEditing(null); return }
+    try {
+      await api.setCategory(t.id, id)
+    } catch (e) {
+      setRowMsg({ id: t.id, text: (e as ApiError).message, bad: true })
+      return
+    }
     setEditing(null)
-    setData((d) => d && { ...d, items: d.items.map((x) => (x.id === t.id ? { ...x, category_id: id, category: accounts.find((a) => a.id === id)?.name || '', needs_review: false } : x)) })
+    const name = accounts.find((a) => a.id === id)?.name || ''
+    patch(t.id, { category_id: id, category: name, category_source: 'you', needs_review: false })
+    // Undo puts back exactly what was there: the old category, or back to review if it was only a suggestion.
+    const before = t
+    setRowMsg(quiet ? null : {
+      id: t.id, text: `Filed under ${catLabel(name)}.`,
+      undo: before.category_id && !before.needs_review && before.splits.length === 0
+        ? () => change(before, before.category_id!, true)
+        : () => sendBack(before, true),
+    })
+    onChange()
+  }
+
+  async function sendBack(t: Txn, quiet = false) {
+    try {
+      await api.backToReview(t.id)
+    } catch (e) {
+      setRowMsg({ id: t.id, text: (e as ApiError).message, bad: true })
+      return
+    }
+    setEditing(null)
+    patch(t.id, t.splits.length ? { needs_review: true, category_source: '', splits: [], category_id: null, category: '' }
+      : { needs_review: true, category_source: '' })
+    setRowMsg(quiet ? null : { id: t.id, text: 'Sent back to To review.' })
     onChange()
   }
 
@@ -338,6 +371,12 @@ function AllList({ accounts, onChange }: { accounts: LedgerAccount[]; onChange: 
                 {t.source !== 'journal' && (
                   <button className="link-btn" onClick={() => { setEditing(null); setSplitting(t.id) }}><Split size={15} aria-hidden="true" /> Split</button>
                 )}
+                {t.source !== 'journal' && !t.needs_review && (t.category_id || t.splits.length > 0) && (
+                  <button className="link-btn" onClick={() => sendBack(t)} title="Undo how this was filed and decide again under To review">
+                    <Undo2 size={15} aria-hidden="true" /> Back to review
+                  </button>
+                )}
+                <button className="link-btn" onClick={() => setEditing(null)} aria-label="Close without changing"><X size={15} aria-hidden="true" /></button>
               </span>
             ) : t.splits.length > 0 ? (
               <button className="cat-pill cat-split" onClick={() => t.source !== 'journal' && setSplitting(splitting === t.id ? null : t.id)}
@@ -345,12 +384,23 @@ function AllList({ accounts, onChange }: { accounts: LedgerAccount[]; onChange: 
                 <Split size={13} aria-hidden="true" /> {t.splits[0].category.split(':').pop()}{t.splits.length > 1 ? ` + ${t.splits.length - 1} more` : ''}
               </button>
             ) : (
-              <button className={`cat-pill ${t.category ? '' : 'cat-empty'} ${t.needs_review && t.category ? 'cat-review' : ''}`} onClick={() => setEditing(t.id)}
-                title={t.needs_review && t.category ? "Savannah's guess. Accept it under To review, or click to pick another." : undefined}>
-                {t.needs_review && t.category ? `Suggested: ${catLabel(t.category)}` : t.category ? catLabel(t.category) : 'No category'}
+              <button className={`cat-pill ${t.category ? '' : 'cat-empty'} ${t.needs_review && t.category ? 'cat-review' : ''}`} onClick={() => { setEditing(t.id); setRowMsg(null) }}
+                title={t.needs_review && t.category ? "Savannah's guess. Accept it under To review, or click to pick another."
+                  : t.category && t.category === t.account ? 'A payment between your accounts, counted once, on the other account. Click to change.'
+                  : 'Click to change'}>
+                {t.needs_review && t.category ? `Suggested: ${catLabel(t.category)}`
+                  : t.category && t.category === t.account ? 'Transfer, counted once'
+                  : t.category ? catLabel(t.category) : 'No category'}
+                {t.category && <Pencil size={12} aria-hidden="true" className="cat-pencil" />}
               </button>
             )}
             {t.source === 'journal' ? <span className="amount muted">—</span> : <Amount cents={t.amount_cents} />}
+            {rowMsg?.id === t.id && (
+              <div className={`row-note ${rowMsg.bad ? 'error' : 'success'}`} role="status">
+                {rowMsg.text}
+                {rowMsg.undo && <button className="link-btn" onClick={() => { const u = rowMsg.undo!; setRowMsg(null); u() }}><Undo2 size={14} aria-hidden="true" /> Undo</button>}
+              </div>
+            )}
             {splitting === t.id && (
               <div className="row-editor">
                 <SplitEditor t={t} accounts={accounts} onCancel={() => setSplitting(null)} onDone={() => { setSplitting(null); load(false); onChange() }} />
@@ -377,7 +427,8 @@ function ChaseCheck({ tick, onChange }: { tick: number; onChange: () => void }) 
   useEffect(load, [load, tick])
   if (!rows || rows.length === 0) return null
 
-  const off = rows.filter((r) => !r.matches && !r.left_out)
+  const off = rows.filter((r) => !r.matches && !r.left_out && !r.waiting?.length)
+  const waiting = rows.filter((r) => !r.matches && !r.left_out && r.waiting?.length)
   const allGood = off.length === 0
 
   const act = (id: string, label: string, fn: () => Promise<unknown>, done: string) => {
@@ -391,7 +442,9 @@ function ChaseCheck({ tick, onChange }: { tick: number; onChange: () => void }) 
     <section className="bal-check" aria-label="Do your balances match Chase?">
       <button className={`chip ${allGood ? 'chip-good' : 'chip-bad'}`} onClick={() => setOpen(!open)} aria-expanded={open}>
         {allGood ? <CircleCheck size={16} aria-hidden="true" /> : <CircleAlert size={16} aria-hidden="true" />}
-        {allGood ? 'Balances match your banks' : `${off.length} account${off.length === 1 ? " doesn't" : "s don't"} match the bank`}
+        {!allGood ? `${off.length} account${off.length === 1 ? " doesn't" : "s don't"} match the bank`
+          : waiting.length ? `Balances match, except a payment still on its way`
+          : 'Balances match your banks'}
         <span className="muted small">{open ? 'Hide' : 'See'}</span>
       </button>
       {msg && <p className="success small">{msg}</p>}
@@ -404,6 +457,7 @@ function ChaseCheck({ tick, onChange }: { tick: number; onChange: () => void }) 
             </span>
             {r.left_out ? <span className="chip">Left out (personal)</span>
               : r.matches ? <span className="chip chip-good"><Check size={14} aria-hidden="true" /> Matches</span>
+              : r.waiting?.length ? <span className="chip"><Clock size={14} aria-hidden="true" /> Payment on its way</span>
               : r.counted_twice ? <span className="chip chip-bad">Counted twice</span>
               : <span className="chip chip-bad">Off by {money(Math.abs(r.difference_cents))}</span>}
           </div>
@@ -414,7 +468,20 @@ function ChaseCheck({ tick, onChange }: { tick: number; onChange: () => void }) 
               <div><span>In your books as</span><strong className="small">{r.ledger_name || '—'}</strong></div>
             </div>
           )}
-          {!r.matches && !r.left_out && (
+          {!r.matches && !r.left_out && !!r.waiting?.length && (
+            <div className="bal-wait">
+              {r.waiting.map((w) => (
+                <p key={w.id} className="small">
+                  <strong>{shortDate(w.date)} · {w.description} · {money(Math.abs(w.amount_cents))}</strong>{' '}
+                  {w.other
+                    ? `left ${w.other} but hasn't reached this account at the bank yet.`
+                    : "reached this account, but hasn't come out of the paying account yet."}
+                  {' '}It's filed correctly. The two match once the other bank posts its half, usually in a business day or two.
+                </p>
+              ))}
+            </div>
+          )}
+          {!r.matches && !r.left_out && !r.waiting?.length && (
             <div className="bal-actions">
               {r.suggestion ? (
                 <button className="btn btn-small btn-primary" disabled={!!busy}
