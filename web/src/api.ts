@@ -54,7 +54,9 @@ export type InboxRow = {
 }
 /** The scheduled message that matters most for one stay (error > waiting for OK > lined up > sent). */
 export type SchedBrief = { state: 'planned' | 'waiting' | 'error' | 'sent'; name: string; early_checkin: boolean; mode: 'auto' | 'suggest'; at: string }
-export type SchedStatus = SchedBrief & { send_id: number | null; text: string; error: string }
+export type SchedStatus = SchedBrief & { send_id: number | null; text: string; error: string; rule_id?: number; key?: string; ready?: SchedReady[] }
+/** A message you can put in your reply now: one waiting for you, or an early check-in offer the stay qualifies for. */
+export type SchedReady = { key: string; rule_id: number; name: string; early_checkin: boolean; state: SchedBrief['state']; send_id: number | null }
 export type ConvoAction = 'archive' | 'unarchive' | 'replied' | 'unreplied'
 export type Conversation = {
   reservation: { id: string; guest_name: string; property_name: string; platform: string; arrival: string; departure: string; status: string; kind?: 'stay' | 'inquiry'; photo?: string }
@@ -334,6 +336,10 @@ export const api = {
   saveHomeFields: (home: string, fields: { label: string; value: string; key?: string }[]) =>
     request<{ home: string; fields: HomeField[] }>('PUT', '/scheduled/home-fields', { home, fields }),
   properties: (refresh = false) => request<{ properties: Property[]; error: string }>('GET', `/properties${refresh ? '?refresh=true' : ''}`),
+  schedCompose: (r: SchedReady, reservation_id: string) =>
+    request<{ text: string; notes: string }>('POST', '/scheduled/compose', { key: r.key, rule_id: r.rule_id, reservation_id }),
+  schedHandled: (r: SchedReady, reservation_id: string, status: 'sent' | 'skipped', text = '') =>
+    request('POST', '/scheduled/handled', { key: r.key, rule_id: r.rule_id, reservation_id, status, text }),
   schedSkip: (id: number) => request('POST', `/scheduled/sends/${id}/skip`),
 
   books: () => request<BooksSummary>('GET', '/books/summary'),

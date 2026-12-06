@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { AlarmClock, Archive, ArchiveRestore, CalendarClock, ArrowLeft, Check, CheckCheck, CircleAlert, MessageCircle, RefreshCw, Search, Send, Sparkles, Undo2 } from 'lucide-react'
+import { AlarmClock, Archive, DoorOpen, ArchiveRestore, CalendarClock, ArrowLeft, Check, CheckCheck, CircleAlert, MessageCircle, RefreshCw, Search, Send, Sparkles, Undo2 } from 'lucide-react'
 import {
   api, ApiError, channelOf, messageTime, platformName, stayDates, timeAgo, whenShort,
-  type Channel, type ConvoAction, type SchedBrief, type SchedStatus, type Conversation, type GuestsInfo, type InboxRow,
+  type Channel, type ConvoAction, type SchedBrief, type SchedReady, type SchedStatus, type Conversation, type GuestsInfo, type InboxRow,
 } from '../api'
 
 // The Guests inbox: every conversation, newest first. On a computer the list and the
@@ -76,41 +76,53 @@ function SchedTag({ s }: { s: SchedBrief }) {
   return <span className="tag-sched" title={`Goes out ${schedWhen(s.at)}${s.mode === 'auto' ? ' on its own' : ', after your OK'}`}><AlarmClock size={12} aria-hidden="true" /> {s.name} · {schedDay(s.at)}</span>
 }
 
-/** In the open conversation: the lined-up message, and Send / Skip when it's waiting for you. */
-function SchedStrip({ s, onDone }: { s: SchedStatus; onDone: () => void }) {
-  const [busy, setBusy] = useState(false)
+/** What Savannah puts in your reply box: the filled-in message, and which lined-up message it is. */
+type Inserted = { text: string; notes: string; item: SchedReady; n: number }
+
+/** In the open conversation: an early check-in offer (or another message waiting for you) you can put in your reply. */
+function SchedStrip({ s, reservationId, onInsert, onDone }: {
+  s: SchedStatus; reservationId: string; onInsert: (x: Inserted) => void; onDone: () => void
+}) {
+  const [busy, setBusy] = useState('')
   const [msg, setMsg] = useState('')
-  async function act(fn: () => Promise<unknown>) {
-    setBusy(true); setMsg('')
-    try { await fn(); onDone() } catch (e) { setMsg((e as ApiError).message) }
-    setBusy(false)
+  const ready = s.ready ?? []
+  async function use(item: SchedReady) {
+    setBusy(item.key); setMsg('')
+    try {
+      const r = await api.schedCompose(item, reservationId)
+      onInsert({ text: r.text, notes: r.notes, item, n: Date.now() })
+    } catch (e) { setMsg((e as ApiError).message); onDone() }
+    setBusy('')
   }
-  const ready = (s.state === 'waiting' || s.state === 'error') && s.send_id != null
-  return (
-    <section className={`sched-strip is-${s.state}`} aria-label={s.name}>
-      <p className="sched-strip-head">
-        <AlarmClock size={16} aria-hidden="true" />
-        <span>
-          <strong>{s.name}</strong>{' '}
-          {s.state === 'planned' && <>lined up for {schedWhen(s.at)}. {s.mode === 'auto' ? 'It sends on its own.' : "You'll be asked to OK it then."}</>}
-          {s.state === 'waiting' && <>is ready to send.</>}
-          {s.state === 'error' && <>didn't send. {s.error}</>}
-          {s.state === 'sent' && <>sent {schedWhen(s.at)}.</>}
-          {' '}<Link to="/scheduled" className="sched-strip-link">See scheduled messages</Link>
-        </span>
+  async function skip(item: SchedReady) {
+    setBusy(item.key); setMsg('')
+    try { await api.schedHandled(item, reservationId, 'skipped'); onDone() } catch (e) { setMsg((e as ApiError).message) }
+    setBusy('')
+  }
+  if (!ready.length) {
+    if (s.state !== 'planned' && s.state !== 'sent') return null
+    return (
+      <p className="sched-line">
+        <AlarmClock size={14} aria-hidden="true" />
+        {s.state === 'planned'
+          ? <>{s.name} goes out {schedWhen(s.at)}{s.mode === 'auto' ? ' on its own' : ''}.</>
+          : <>{s.name} sent {schedWhen(s.at)}.</>}
       </p>
-      {ready && (
-        <>
-          <p className="sched-strip-text">{s.text}</p>
-          {msg && <p className="error" role="alert">{msg}</p>}
-          <div className="sched-strip-acts">
-            <button className="btn btn-small btn-send" disabled={busy} onClick={() => act(() => api.schedSend(s.send_id!, s.text))}>
-              <Send size={15} aria-hidden="true" /> {busy ? 'Sending…' : 'Send offer'}
-            </button>
-            <button className="btn btn-small" disabled={busy} onClick={() => act(() => api.schedSkip(s.send_id!))}>Skip</button>
-          </div>
-        </>
-      )}
+    )
+  }
+  return (
+    <section className="sched-offers" aria-label="Messages you can send now">
+      {ready.map((r) => (
+        <div key={r.key} className={`sched-offer ${r.early_checkin ? 'is-early' : ''}`}>
+          <button className="sched-offer-use" disabled={!!busy} onClick={() => use(r)}>
+            {r.early_checkin ? <DoorOpen size={16} aria-hidden="true" /> : <AlarmClock size={16} aria-hidden="true" />}
+            <span>{r.early_checkin ? <><strong>Early check-in available.</strong> Offer it</> : <><strong>{r.name}</strong> is ready. Put it in my reply</>}</span>
+            {busy === r.key && <span className="muted small">Filling in…</span>}
+          </button>
+          <button className="link-btn sched-offer-skip" disabled={!!busy} onClick={() => skip(r)}>{r.early_checkin ? "Don't offer" : 'Skip'}</button>
+        </div>
+      ))}
+      {msg && <p className="error" role="alert">{msg}</p>}
     </section>
   )
 }
@@ -270,6 +282,7 @@ function ConversationView({ id, claudeReady, onChanged, listActs }: { id: string
   const navigate = useNavigate()
   const [c, setC] = useState<Conversation | null>(null)
   const [error, setError] = useState('')
+  const [inserted, setInserted] = useState<Inserted | null>(null)
   const bottom = useRef<HTMLDivElement>(null)
 
   const load = useCallback((fresh = false) => {
@@ -334,7 +347,7 @@ function ConversationView({ id, claudeReady, onChanged, listActs }: { id: string
             ? <button className="btn btn-small" onClick={() => act('unarchive')} title="Move to inbox"><ArchiveRestore size={15} aria-hidden="true" /> <span>Move to inbox</span></button>
             : <button className="btn btn-small" onClick={() => act('archive')} title="Archive"><Archive size={15} aria-hidden="true" /> <span>Archive</span></button>}
       </div>
-      {c.scheduled && <SchedStrip key={`${c.scheduled.state}${c.scheduled.send_id ?? ''}`} s={c.scheduled} onDone={() => { load(false); onChanged() }} />}
+      {c.scheduled && <SchedStrip s={c.scheduled} reservationId={r.id} onInsert={setInserted} onDone={() => { load(false); onChanged() }} />}
       </div>
 
       <div className="convo-messages">
@@ -350,7 +363,7 @@ function ConversationView({ id, claudeReady, onChanged, listActs }: { id: string
         <div ref={bottom} />
       </div>
 
-      <ReplyBox convo={c} claudeReady={claudeReady} onChange={(x) => { setC(x); onChanged() }} reload={() => { load(false); onChanged() }} />
+      <ReplyBox key={id} convo={c} claudeReady={claudeReady} inserted={inserted} onChange={(x) => { setC(x); onChanged() }} reload={() => { load(false); onChanged() }} />
     </article>
   )
 }
@@ -367,8 +380,8 @@ const ADJUSTS = [
   { key: 'detail', label: 'More detail' },
 ]
 
-function ReplyBox({ convo, claudeReady, onChange, reload }: {
-  convo: Conversation; claudeReady: boolean; onChange: (c: Conversation) => void; reload: () => void
+function ReplyBox({ convo, claudeReady, inserted, onChange, reload }: {
+  convo: Conversation; claudeReady: boolean; inserted: Inserted | null; onChange: (c: Conversation) => void; reload: () => void
 }) {
   const d = convo.draft
   const id = convo.reservation.id
@@ -378,7 +391,15 @@ function ReplyBox({ convo, claudeReady, onChange, reload }: {
   const [msg, setMsg] = useState('')
   const [before, setBefore] = useState<string | null>(null)  // what you had before Rewrite, for Undo
   const area = useRef<HTMLTextAreaElement>(null)
+  const [attached, setAttached] = useState<Inserted | null>(null)  // a lined-up message you put in the box
   const lastIsGuest = convo.messages.length > 0 && convo.messages[convo.messages.length - 1].role === 'guest'
+
+  // "Offer it": put the filled-in message in the box, ready to edit.
+  useEffect(() => {
+    if (!inserted) return
+    setText(inserted.text); setEdited(true); setBefore(null); setMsg(''); setAttached(inserted)
+    setTimeout(() => area.current?.focus(), 0)
+  }, [inserted])
 
   // A new suggestion arrived: show it, unless you're in the middle of typing.
   useEffect(() => {
@@ -398,7 +419,13 @@ function ReplyBox({ convo, claudeReady, onChange, reload }: {
     setBusy('send')
     setMsg('')
     try {
-      onChange(await api.reply(id, text))
+      const sent = text
+      onChange(await api.reply(id, sent))
+      if (attached) {
+        await api.schedHandled(attached.item, id, 'sent', sent).catch(() => {})
+        setAttached(null)
+        reload()
+      }
       setText('')
       setEdited(false)
       setBefore(null)
@@ -442,13 +469,15 @@ function ReplyBox({ convo, claudeReady, onChange, reload }: {
         <p className="writing">{busy === 'improve' ? 'Making your message better…' : 'Writing a reply in your voice…'}</p>
       ) : (
         <>
+          {attached && <span className="reply-label"><DoorOpen size={15} aria-hidden="true" /> {attached.item.early_checkin ? 'Early check-in offer' : attached.item.name}, filled in for this guest. Edit it or send as is.</span>}
+          {attached?.notes && <p className="fill-in">{attached.notes}</p>}
           {isSuggestion && <span className="reply-label"><Sparkles size={15} aria-hidden="true" /> Suggested reply in your voice. Edit it or send as is.</span>}
           {d?.status === 'error' && <p className="error">{d.error}</p>}
           <textarea
             ref={area}
             className={isSuggestion ? 'is-suggestion' : ''}
             value={text}
-            onChange={(e) => { setText(e.target.value); setEdited(true); setMsg(''); setBefore(null) }}
+            onChange={(e) => { setText(e.target.value); setEdited(true); setMsg(''); setBefore(null); if (!e.target.value.trim()) setAttached(null) }}
             placeholder={`Write to ${convo.reservation.guest_name.split(' ')[0] || 'the guest'}…`}
             aria-label={`Reply to ${convo.reservation.guest_name}`}
             rows={3}

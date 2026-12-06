@@ -1574,3 +1574,14 @@ a.app-card:hover { border-color: var(--line-strong); }
 .msg-hf-row { display: grid; grid-template-columns: 1fr 1.4fr auto auto; gap: 8px; align-items: center; }
 .msg-hf-tag { font-family: var(--font-mono); font-size: 13px; color: var(--stone); }
 @media (max-width: 760px) { .msg-hf-row { grid-template-columns: 1fr; } .msg-feed li { grid-template-columns: 1fr auto; } .msg-feed .msg-when { grid-column: 1 / -1; } }
+
+/* Conversation: messages you can put in your reply (early check-in offer) */
+.sched-offers { display: grid; gap: 6px; padding: 8px 20px; border-bottom: 1px solid var(--line); }
+.sched-offer { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.sched-offer-use { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 6px 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface-2); color: var(--bark); font: inherit; font-size: 14px; cursor: pointer; text-align: left; }
+.sched-offer.is-early .sched-offer-use { background: var(--gold-soft); color: var(--gold-ink); border-color: transparent; }
+.sched-offer-use:hover:not(:disabled) { filter: brightness(0.97); }
+.sched-offer-use:focus-visible { outline: 2px solid var(--acacia); outline-offset: 2px; }
+.sched-offer-skip { font-size: 13px; }
+.sched-line { margin: 0; padding: 6px 20px; border-bottom: 1px solid var(--line); font-size: 13px; color: var(--stone); display: flex; align-items: center; gap: 6px; }
+@media (max-width: 760px) { .sched-offers, .sched-line { padding-left: 12px; padding-right: 12px; } }

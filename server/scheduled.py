@@ -1081,6 +1081,73 @@ def skip(send_id: int, db: Session = Depends(require_login)):
     return {"ok": True}
 
 
+class ComposeBody(BaseModel):
+    key: str
+    rule_id: int
+    reservation_id: str
+
+
+@router.post("/api/scheduled/compose")
+async def compose(body: ComposeBody, db: Session = Depends(require_login)):
+    """Fill a message for one stay so it can go into the open conversation's reply box (nothing is sent)."""
+    from . import calendar_api
+
+    if not body.key.startswith(f"{body.rule_id}:{body.reservation_id}"):
+        raise HTTPException(422, "That message doesn't belong to this stay.")
+    row = db.exec(select(ScheduledSend).where(ScheduledSend.key == body.key)).first()
+    if row and row.status in ("sent", "skipped"):
+        raise HTTPException(409, "That message was already handled.")
+    rule = db.get(ScheduledRule, body.rule_id)
+    if not rule:
+        raise HTTPException(404, "That message no longer exists.")
+    token = get_setting(db, "hospitable_token")
+    cal = (await calendar_api.stays_for_scheduler(token)) if token else calendar_api._load()
+    stays = _stays(cal) if cal else []
+    stay = next((s for s in stays if s["id"] == body.reservation_id), None)
+    if rule.early_checkin and stay and blocked(rule, stay, stays):
+        raise HTTPException(409, "Another guest now checks out that day, so early check-in isn't possible.")
+    if row and row.text.strip():
+        return {"text": row.text, "notes": row.error or row.notes}
+    if not stay:
+        raise HTTPException(404, "Savannah can't find this stay in the calendar. Try again in a minute.")
+    host = get_setting(db, "owner_name") or ""
+    text, notes = await _compose(db, rule, stay, host, checkin_time(db), checkout_time(db))
+    _, missing = render_full(rule.body, values_for(stay, host, checkin_time(db), checkout_time(db), db)) if rule.kind != "ai" else ("", [])
+    if missing:
+        notes = "Savannah couldn't fill: " + ", ".join(FIELDS.get(m, m) for m in missing) + ". Fill it in before sending."
+    return {"text": text, "notes": notes[6:] if notes.startswith("HOLD: ") else notes}
+
+
+class HandledBody(ComposeBody):
+    text: str = ""
+    status: str = "sent"  # sent (you sent it from the conversation) | skipped (you chose not to)
+
+
+@router.post("/api/scheduled/handled")
+def handled(body: HandledBody, db: Session = Depends(require_login)):
+    """Remember a lined-up message was dealt with in the conversation, so it never sends or asks again."""
+    from . import calendar_api
+
+    if body.status not in ("sent", "skipped") or not body.key.startswith(f"{body.rule_id}:{body.reservation_id}"):
+        raise HTTPException(422, "That message doesn't belong to this stay.")
+    row = db.exec(select(ScheduledSend).where(ScheduledSend.key == body.key)).first()
+    if row is None:
+        stay = _find_stay(calendar_api._load(), body.reservation_id) or {}
+        row = ScheduledSend(
+            key=body.key, rule_id=body.rule_id, reservation_id=body.reservation_id, guest_name=stay.get("guest_name", ""),
+            property_name=stay.get("property_name", ""), arrival=stay.get("arrival", ""), departure=stay.get("departure", ""),
+            due_at=datetime.now().isoformat(timespec="minutes"),
+        )
+    elif row.status in ("sent", "skipped"):
+        return {"ok": True}
+    row.status, row.error = body.status, ""
+    if body.status == "sent":
+        row.text, row.sent_at, row.notes = body.text, utcnow(), "Sent by you from the conversation."
+    db.add(row)
+    db.commit()
+    return {"ok": True}
+
+
 _hosp_cache: dict[str, tuple[datetime, dict]] = {}
 
 
@@ -1180,7 +1247,10 @@ def status_by_reservation(db: Session) -> dict[str, dict]:
     out: dict[str, dict] = {}
     today = date.today().isoformat()
 
+    every: dict[str, list[dict]] = {}
+
     def keep(rid: str, item: dict) -> None:
+        every.setdefault(rid, []).append(item)
         cur = out.get(rid)
         if cur is None or rank[item["state"]] < rank[cur["state"]] or (
                 item["state"] == cur["state"] == "planned" and item["at"] < cur["at"]):
@@ -1195,6 +1265,7 @@ def status_by_reservation(db: Session) -> dict[str, dict]:
             "early_checkin": bool(r and r.early_checkin), "mode": r.mode if r else "suggest",
             "at": (x.sent_at.isoformat() if x.sent_at else x.due_at) or "", "send_id": x.id,
             "text": x.text if x.status in ("waiting", "error") else "", "error": x.error,
+            "rule_id": x.rule_id, "key": x.key,
         })
     cal = calendar_api._load()
     if cal:
@@ -1209,7 +1280,18 @@ def status_by_reservation(db: Session) -> dict[str, dict]:
             keep(stay["id"], {
                 "state": "planned", "name": r.name, "early_checkin": r.early_checkin, "mode": r.mode,
                 "at": p["due"].isoformat(timespec="minutes"), "send_id": None, "text": "", "error": "",
+                "rule_id": r.id, "key": send_key(r.id, stay["id"], p["suffix"]),
             })
+    # What you can put in your reply right now: anything waiting for you, and an early check-in offer the stay qualifies for.
+    for rid, item in out.items():
+        seen: set[str] = set()
+        ready = []
+        for i in sorted(every.get(rid, []), key=lambda i: rank[i["state"]]):
+            if i["key"] in seen or not (i["state"] in ("waiting", "error") or (i["state"] == "planned" and i["early_checkin"])):
+                continue
+            seen.add(i["key"])
+            ready.append({k: i[k] for k in ("key", "rule_id", "name", "early_checkin", "state", "send_id")})
+        item["ready"] = ready
     return out
 
 

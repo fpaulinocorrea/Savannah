@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Plus, Sparkles } from 'lucide-react'
-import { api, ApiError, type HomeField, type HospSchedule, type Property, type ScheduledInfo, type SchedRule, type SchedSend } from '../api'
-import { day, dayTime, shortHome, whenText } from '../msgText'
+import { api, ApiError, type HomeField, type HospSchedule, type Property, type ScheduledInfo, type SchedRule } from '../api'
+import { dayTime, shortHome, whenText } from '../msgText'
 
 const GROUPS = [
   { key: 'inquiry', label: 'Inquiry' },
@@ -70,19 +70,11 @@ export default function PropertyHome() {
 function Messages({ home, homeId, info, hosp, reload }: { home: string; homeId: string; info: ScheduledInfo; hosp: HospSchedule | null; reload: () => void }) {
   const navigate = useNavigate()
   const rules = info.rules.filter((r) => appliesTo(r, home))
-  const waiting = info.waiting.filter((w) => w.property_name === home)
   const on = rules.filter((r) => r.active).length
   const edit = (id: number | 'new') => navigate(`/settings/properties/${encodeURIComponent(homeId)}/messages/${id}`)
 
   return (
     <>
-      {waiting.length > 0 && (
-        <section className="msg-section">
-          <h2>Waiting for your OK <span className="msg-count">{waiting.length}</span></h2>
-          {waiting.map((w) => <WaitingCard key={w.id} s={w} onDone={reload} />)}
-        </section>
-      )}
-
       <section className="msg-section">
         <div className="btn-row">
           <h2>Automatic messages</h2>
@@ -194,49 +186,6 @@ function NextWeek({ home, info, hosp }: { home: string; info: ScheduledInfo; hos
   )
 }
 
-function WaitingCard({ s, onDone }: { s: SchedSend; onDone: () => void }) {
-  const [text, setText] = useState(s.text)
-  const [editing, setEditing] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const [err, setErr] = useState(s.error)
-  const [canForce, setCanForce] = useState(s.error.startsWith('Hospitable'))
-
-  async function act(fn: () => Promise<unknown>) {
-    setBusy(true)
-    setErr('')
-    try {
-      await fn()
-      onDone()
-    } catch (e) {
-      const m = (e as ApiError).message
-      setErr(m)
-      setCanForce(m.startsWith('Hospitable'))
-    }
-    setBusy(false)
-  }
-
-  return (
-    <div className="msg-wait">
-      <div className="btn-row">
-        <strong>{s.rule_name}</strong>
-        <span className="muted small">to {s.guest_name || 'guest'}, stay {day(s.arrival)} – {day(s.departure)}{s.due_at ? `, due ${dayTime(s.due_at)}` : ''}</span>
-      </div>
-      {editing
-        ? <textarea className="msg-text" value={text} onChange={(e) => setText(e.target.value)} aria-label="Message text" />
-        : <blockquote>{text}</blockquote>}
-      {err && <p className="error small" role="alert">{err}</p>}
-      {s.notes && <p className="msg-hint">AI checks: {s.notes}</p>}
-      <div className="btn-row">
-        <button className="btn btn-small btn-send" disabled={busy} onClick={() => act(() => api.schedSend(s.id, text))}>Send</button>
-        {canForce && <button className="btn btn-small" disabled={busy} onClick={() => act(() => api.schedSend(s.id, text, true))}>Send anyway</button>}
-        <button className="btn btn-small" onClick={() => setEditing(!editing)}>{editing ? 'Done' : 'Edit'}</button>
-        <button className="link-btn" disabled={busy} onClick={() => act(() => api.schedSkip(s.id))}>Skip</button>
-      </div>
-    </div>
-  )
-}
-
-/** Per-home merge fields (Wi-Fi, parking, trash day…) so one message can work for both homes. */
 function HomeFields({ home }: { home: string }) {
   const [fields, setFields] = useState<HomeField[] | null>(null)
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
