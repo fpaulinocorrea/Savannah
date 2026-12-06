@@ -110,13 +110,36 @@ class Hospitable:
         data = await self._request("GET", f"/{kind}/{reservation_id}/messages")
         return data.get("data") or []
 
-    async def send(self, reservation_id: str, body: str, inquiry: bool = False) -> dict:
+    async def send(self, reservation_id: str, body: str, inquiry: bool = False, images: list[str] | None = None) -> dict:
         kind = "inquiries" if inquiry else "reservations"
+        payload: dict = {"body": body}
+        if images:
+            payload["images"] = images  # public https links; Hospitable attaches them to the message
         data = await self._request(
-            "POST", f"/{kind}/{reservation_id}/messages", json={"body": body},
+            "POST", f"/{kind}/{reservation_id}/messages", json=payload,
             headers={"Idempotency-Key": str(uuid.uuid4())},
         )
         return data.get("data") or {}
+
+    async def scheduled_messages(self, reservation_id: str) -> list[dict]:
+        """Hospitable's OWN scheduled messages for one stay (sent, lined up and cancelled)."""
+        data = await self._request("GET", f"/reservations/{reservation_id}/scheduled-messages")
+        return data.get("data") or []
+
+    async def smartlock_code(self, reservation_id: str) -> str:
+        """The stay's door code from Hospitable's smart-lock integration, or "" if it has none."""
+        for path, params in ((f"/reservations/{reservation_id}", {"include": "smartlock_code"}),
+                             (f"/reservations/{reservation_id}/enrichment", None)):
+            try:
+                data = await self._request("GET", path, params=params)
+            except HospitableAuthError:
+                raise
+            except HospitableError:
+                continue
+            code = find_smartlock_code(data)
+            if code:
+                return code
+        return ""
 
 
 # ---------- reading reservation fields defensively ----------
@@ -161,6 +184,12 @@ def reservation_summary(res: dict, property_names: dict[str, str]) -> dict:
         "arrival": str(res.get("arrival_date") or res.get("check_in") or "")[:10],
         "departure": str(res.get("departure_date") or res.get("check_out") or "")[:10],
         "status": str(status or res.get("status") or ""),
+        # Used by scheduled messages (added Dec 2026; older saved copies simply lack them).
+        "booking_date": str(res.get("booking_date") or res.get("created_at") or res.get("inquiry_date") or ""),
+        "check_in_at": str(res.get("check_in") or ""),
+        "check_out_at": str(res.get("check_out") or ""),
+        "language": str(res.get("conversation_language_code") or ""),
+        "property_id": str(res.get("property_id") or first.get("id") or ""),
     }
 
 
@@ -177,6 +206,35 @@ def inquiry_summary(inq: dict, property_names: dict[str, str]) -> dict:
         s["status"] = str(s["status"])
     s["kind"] = "inquiry"
     return s
+
+
+def find_smartlock_code(data) -> str:
+    """Look for a smartlock_code value anywhere in a Hospitable answer (its shape isn't documented in detail)."""
+    if isinstance(data, dict):
+        if data.get("key") == "smartlock_code" and data.get("value") not in (None, "", {}):
+            v = data["value"]
+            return find_smartlock_code(v) if isinstance(v, (dict, list)) else str(v).strip()
+        for k, v in data.items():
+            if k == "smartlock_code" and v not in (None, "", {}, []):
+                if isinstance(v, (str, int)):
+                    return str(v).strip()
+                found = find_smartlock_code(v)
+                if found:
+                    return found
+                if isinstance(v, dict):
+                    for kk in ("code", "value", "pin"):
+                        if isinstance(v.get(kk), (str, int)) and str(v[kk]).strip():
+                            return str(v[kk]).strip()
+            elif isinstance(v, (dict, list)):
+                found = find_smartlock_code(v)
+                if found:
+                    return found
+    elif isinstance(data, list):
+        for x in data:
+            found = find_smartlock_code(x)
+            if found:
+                return found
+    return ""
 
 
 def is_cancelled(summary: dict) -> bool:

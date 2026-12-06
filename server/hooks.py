@@ -71,11 +71,24 @@ async def _check_soon() -> None:
         await sync.check_now()
 
 
+async def _scheduled_soon() -> None:
+    from . import scheduled
+
+    await asyncio.sleep(20)  # let the booking settle in Hospitable first
+    try:
+        await scheduled.run_due()
+    except Exception:
+        log.exception("scheduled messages after an alert")
+
+
 async def _handle(action: str, data: dict) -> None:
     try:
         if action.startswith("reservation"):
             from . import calendar_api
             calendar_api.mark_stale()  # the Calendar tab gets the change next time it opens
+            t = asyncio.create_task(_scheduled_soon())  # "after booking" / "reservation changed" messages without waiting
+            _tasks.add(t)
+            t.add_done_callback(_tasks.discard)
         known = [i for i in _find_ids(data) if conversations.load(i)]
         if known and action.startswith("message"):
             draft_id = await sync.refresh_one(known[0])

@@ -73,6 +73,15 @@ def init_db() -> None:
     fixups.run_pending()
     with Session(engine) as db:
         scheduled.seed_defaults(db)
+        from . import import_messages
+
+        try:
+            import_messages.run(db)  # Felipe's Hospitable messages, all switched off
+        except Exception:  # never stop Savannah from starting
+            import logging
+
+            logging.getLogger("savannah.import").exception("importing Hospitable messages")
+            db.rollback()
 
 
 def _add_missing_columns() -> None:
@@ -83,6 +92,9 @@ def _add_missing_columns() -> None:
         "rule": [("split_json", "VARCHAR DEFAULT ''"), ("mode", "VARCHAR DEFAULT 'auto'")],
         "bankaccount": [("ignored", "BOOLEAN DEFAULT 0"), ("full_history", "BOOLEAN DEFAULT 0")],
     }
+    from .scheduled import NEW_COLUMNS
+
+    wanted.update(NEW_COLUMNS)
     insp = inspect(engine)
     with engine.begin() as conn:
         for table, cols in wanted.items():

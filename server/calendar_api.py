@@ -55,13 +55,17 @@ async def _fetch(token: str) -> dict:
         raw = await api.reservations(
             [p["id"] for p in props if p.get("id")], start, today + timedelta(days=DAYS_AHEAD), "guest,properties,financials",
         )
+    _save_properties(props)
     stays = []
+    requests = []  # requests to book (not stays yet), for "request to book" scheduled messages
     for r in raw:
         s = reservation_summary(r, names)
         if not s["id"] or is_cancelled(s) or not s["arrival"] or not s["departure"]:
             continue
         status = s["status"].lower()
         if status and status not in BOOKED:
+            if "request" in status:
+                requests.append({**s, "guests": _guest_count(r)})
             continue
         if s["departure"] < start.isoformat():
             continue
@@ -78,10 +82,48 @@ async def _fetch(token: str) -> dict:
         "from": start.isoformat(),
         "homes": homes,
         "stays": stays,
+        "requests": requests,
     }
     (config.DATA_DIR / CACHE_FILE).write_text(json.dumps(data, indent=1, default=str))
     _stale["flag"] = False
     return data
+
+
+PROPS_FILE = "properties.json"
+
+
+def _save_properties(props: list[dict]) -> None:
+    """Keep the homes' details (photo, city, check-in times) for Settings → Properties and merge fields."""
+    out = []
+    for p in props:
+        addr = p.get("address") or {}
+        cap = p.get("capacity") or {}
+        out.append({
+            "id": str(p.get("id") or ""),
+            "home": p.get("public_name") or p.get("name") or "",
+            "name": p.get("name") or "",
+            "public_name": p.get("public_name") or "",
+            "picture": p.get("picture") if isinstance(p.get("picture"), str) else "",
+            "city": addr.get("city") or "" if isinstance(addr, dict) else "",
+            "state": addr.get("state") or "" if isinstance(addr, dict) else "",
+            "address": addr.get("display") or "" if isinstance(addr, dict) else "",
+            "bedrooms": cap.get("bedrooms") if isinstance(cap, dict) else None,
+            "checkin": str(p.get("checkin") or ""),
+            "checkout": str(p.get("checkout") or ""),
+            "timezone": str(p.get("timezone") or ""),
+        })
+    if out:
+        (config.DATA_DIR / PROPS_FILE).write_text(json.dumps({"saved_at": datetime.now(timezone.utc).isoformat(), "properties": out}, indent=1))
+
+
+def load_properties() -> list[dict]:
+    p = config.DATA_DIR / PROPS_FILE
+    if not p.exists():
+        return []
+    try:
+        return json.loads(p.read_text()).get("properties", [])
+    except ValueError:
+        return []
 
 
 def _load() -> dict | None:
@@ -126,3 +168,42 @@ async def calendar(refresh: bool = False, db: Session = Depends(require_login)):
             raise HTTPException(409, "Connect Hospitable in Settings to see your calendar.")
         raise HTTPException(502, error or "Couldn't get your bookings from Hospitable. Try again in a minute.")
     return {**cached, "error": error, "today": date.today().isoformat()}
+
+
+@router.get("/api/properties")
+async def properties(refresh: bool = False, db: Session = Depends(require_login)):
+    """Your homes from Hospitable, with how many automatic messages each has on and off."""
+    from sqlmodel import select
+
+    from . import scheduled
+
+    p = config.DATA_DIR / PROPS_FILE
+    old = True
+    if p.exists():
+        try:
+            saved = datetime.fromisoformat(json.loads(p.read_text())["saved_at"])
+            old = datetime.now(timezone.utc) - saved > timedelta(hours=6)
+        except (ValueError, KeyError):
+            pass
+    error = ""
+    token = get_setting(db, "hospitable_token")
+    if token and (refresh or old):
+        try:
+            await _fetch(token)
+        except HospitableError as e:
+            error = str(e)
+    props = load_properties()
+    if not props and not token:
+        raise HTTPException(409, "Connect Hospitable in Settings → Connections to see your homes.")
+    rules = db.exec(select(scheduled.ScheduledRule)).all()
+    out = []
+    for prop in props:
+        mine = [r for r in rules if scheduled.applies(r, {"property_name": prop["home"]})]
+        out.append({
+            **prop,
+            "short_name": scheduled.short_home(prop["home"]),
+            "messages_on": sum(1 for r in mine if r.active),
+            "messages_off": sum(1 for r in mine if not r.active),
+            "to_switch": sum(1 for r in mine if scheduled._hosp(r).get("match") and r.body.strip() and not scheduled._switch(r).get("hosp_off")),
+        })
+    return {"properties": out, "error": error}
