@@ -13,6 +13,7 @@ import Settings from './pages/Settings'
 import Reports from './pages/Reports'
 import Calendar from './pages/Calendar'
 import Scheduled from './pages/Scheduled'
+import Apps from './pages/Apps'
 
 export default function App() {
   const [status, setStatus] = useState<Status | null>(null)
@@ -51,6 +52,7 @@ export default function App() {
     <Shell>
       <Routes>
         <Route path="/" element={<Home name={status.name} />} />
+        <Route path="/apps" element={<Apps />} />
         <Route path="/guests" element={<Guests />} />
         <Route path="/guests/:id" element={<Guests />} />
         <Route path="/scheduled" element={<Scheduled />} />

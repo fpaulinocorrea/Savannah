@@ -345,7 +345,7 @@ function NewPanel({ info, tab, onClose, onDone }: { info: ChartInfo; tab: Tab; o
 
         <label className="field"><span>Inside another account? <small>(optional)</small></span>
           <select className="cat-select" value={parent ?? ''} onChange={(e) => setParent(e.target.value ? Number(e.target.value) : null)}>
-            <option value="">No — on its own</option>
+            <option value="">No, on its own</option>
             {parentChoices(info, tab).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
           </select>
         </label>

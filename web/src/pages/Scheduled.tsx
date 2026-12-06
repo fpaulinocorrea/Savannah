@@ -280,7 +280,7 @@ function RuleEditor({ info, rule, onClose, onSaved }: { info: ScheduledInfo; rul
       <div className="field">
         <span>How to send</span>
         <div className="mode-pick" role="group" aria-label="How to send">
-          <button className={b.mode === 'suggest' ? 'is-on' : ''} onClick={() => setB({ ...b, mode: 'suggest' })}><Hand size={16} aria-hidden="true" /> Suggest — I OK each one</button>
+          <button className={b.mode === 'suggest' ? 'is-on' : ''} onClick={() => setB({ ...b, mode: 'suggest' })}><Hand size={16} aria-hidden="true" /> Suggest: I OK each one</button>
           <button className={b.mode === 'auto' ? 'is-on' : ''} onClick={() => setB({ ...b, mode: 'auto' })}><Zap size={16} aria-hidden="true" /> Auto-send</button>
         </div>
       </div>

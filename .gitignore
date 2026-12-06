@@ -12,3 +12,4 @@ web/dist/
 skills-lock.json
 .hallmark/
 .taste-skill/
+*.tsbuildinfo

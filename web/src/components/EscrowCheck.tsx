@@ -97,7 +97,7 @@ export default function EscrowCheck({ tick, onChange }: { tick: number; onChange
                   <small>{s.statement_date.slice(2, 4)}</small>
                 </div>
               ))}
-              <span className="esc-legend small muted"><i className="ok" /> matches · <i className="bad" /> off · top dot escrow, bottom dot loan</span>
+              <span className="esc-legend small muted"><i className="ok" /> matches <i className="bad" /> off. Top dot: escrow. Bottom dot: loan.</span>
             </div>
           )}
         </div>

@@ -34,7 +34,7 @@ export default function Guests() {
   return (
     <div className={`guests ${id ? 'has-open' : ''}`}>
       <header className="guests-head">
-        <h1 className="display">Guests</h1>
+        <h1 className="display">Inbox</h1>
         <span className="mode-pill">Suggest mode: you approve every reply</span>
         <Link to="/scheduled" className="btn btn-small sched-link"><CalendarClock size={16} aria-hidden="true" /> Scheduled messages</Link>
       </header>
