@@ -232,7 +232,7 @@ function MonthTimeline({ data, picked, onPick }: { data: CalendarData; picked: S
                   return (
                     <button
                       key={s.id}
-                      className={`tl-stay ${past ? 'is-past' : ''} ${now ? 'is-now' : ''} ${on ? 'is-on' : ''} ${a < start ? 'cut-left' : ''} ${b > end - 1 ? 'cut-right' : ''}`}
+                      className={`tl-stay edge-${platformKey(s.platform)} ${past ? 'is-past' : ''} ${now ? 'is-now' : ''} ${on ? 'is-on' : ''} ${a < start ? 'cut-left' : ''} ${b > end - 1 ? 'cut-right' : ''}`}
                       style={{ left: `${(left / days) * 100}%`, width: `${((right - left) / days) * 100}%` }}
                       onClick={() => onPick(s)}
                       title={`${s.guest_name} · ${niceDay(s.arrival)} → ${niceDay(s.departure)} · ${platformName(s.platform)}`}
@@ -252,6 +252,8 @@ function MonthTimeline({ data, picked, onPick }: { data: CalendarData; picked: S
       <div className="tl-legend">
         <span><i className="swatch swatch-now" />Staying now</span>
         <span><i className="swatch swatch-booked" />Booked</span>
+        <span><i className="swatch swatch-booked edge-airbnb" />Airbnb</span>
+        <span><i className="swatch swatch-booked edge-vrbo" />Vrbo</span>
         <span><i className="swatch swatch-today" />Today</span>
         <span className="muted">Tap a stay to see it</span>
       </div>
