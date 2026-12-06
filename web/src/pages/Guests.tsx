@@ -223,9 +223,15 @@ function ConversationView({ id, claudeReady, onChanged, listActs }: { id: string
     api.conversation(id, fresh).then((x) => { setC(x); setError('') }).catch((e: ApiError) => setError(e.message))
   }, [id])
 
-  // Opening: fetch the latest from Hospitable, then refresh the list in case something changed.
+  // Opening: show what's saved right away, then fetch the latest from Hospitable (which can be
+  // slow when it's busy) and swap it in, refreshing the list in case something changed.
   useEffect(() => {
-    api.conversation(id, true).then((x) => { setC(x); setError(''); onChanged() }).catch((e: ApiError) => setError(e.message))
+    let fresh = false
+    let shown = false
+    api.conversation(id, false).then((x) => { if (!fresh) { shown = true; setC(x); setError('') } }).catch(() => {})
+    api.conversation(id, true)
+      .then((x) => { fresh = true; setC(x); setError(''); onChanged() })
+      .catch((e: ApiError) => { fresh = true; if (!shown) setError(e.message) })
   }, [id, onChanged])
 
   useEffect(() => { if (listActs) load(false) }, [listActs, load])
