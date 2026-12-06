@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { AlarmClock, Archive, DoorOpen, Lightbulb, ArchiveRestore, CalendarClock, Settings2, ArrowLeft, Check, CheckCheck, CircleAlert, MessageCircle, RefreshCw, Search, Send, Sparkles, Undo2 } from 'lucide-react'
+import { AlarmClock, Archive, DoorOpen, Lightbulb, ArchiveRestore, CalendarClock, Settings2, ArrowLeft, Check, CheckCheck, CircleAlert, MessageCircle, RefreshCw, Search, Send, Sparkles, Undo2, X } from 'lucide-react'
 import {
   api, ApiError, channelOf, messageTime, platformName, stayDates, timeAgo, whenShort,
   type Channel, type ConvoAction, type SchedBrief, type SchedReady, type SchedStatus, type UpcomingMsg, type Conversation, type GuestsInfo, type InboxRow,
@@ -583,6 +583,7 @@ function ReplyBox({ convo, claudeReady, inserted, onChange, reload }: {
   const [before, setBefore] = useState<string | null>(null)  // what you had before Rewrite, for Undo
   const area = useRef<HTMLTextAreaElement>(null)
   const [attached, setAttached] = useState<Inserted | null>(null)  // a lined-up message you put in the box
+  const [dropped, setDropped] = useState<{ text: string; attached: Inserted | null } | null>(null)  // what Cancel cleared, to bring back
   const lastIsGuest = convo.messages.length > 0 && convo.messages[convo.messages.length - 1].role === 'guest'
 
   // "Offer it": put the filled-in message in the box, ready to edit.
@@ -605,6 +606,18 @@ function ReplyBox({ convo, claudeReady, inserted, onChange, reload }: {
   const drafting = d?.status === 'drafting' || busy === 'suggest' || busy === 'improve'
   const isSuggestion = d?.status === 'ready' && !edited && text === d.draft_text
   const needsFill = /\[ADD:/i.test(text)
+
+  // Cancel: clear the box (and any offer you put in it). It stays empty until you type or ask for a suggestion.
+  function cancel() {
+    setDropped({ text, attached })
+    setText(''); setEdited(true); setBefore(null); setMsg(''); setAttached(null)
+  }
+
+  function bringBack() {
+    if (!dropped) return
+    setText(dropped.text); setAttached(dropped.attached); setDropped(null)
+    setTimeout(() => area.current?.focus(), 0)
+  }
 
   async function send() {
     setBusy('send')
@@ -668,7 +681,7 @@ function ReplyBox({ convo, claudeReady, inserted, onChange, reload }: {
             ref={area}
             className={isSuggestion ? 'is-suggestion' : ''}
             value={text}
-            onChange={(e) => { setText(e.target.value); setEdited(true); setMsg(''); setBefore(null); if (!e.target.value.trim()) setAttached(null) }}
+            onChange={(e) => { setText(e.target.value); setEdited(true); setMsg(''); setBefore(null); setDropped(null); if (!e.target.value.trim()) setAttached(null) }}
             placeholder={`Write to ${convo.reservation.guest_name.split(' ')[0] || 'the guest'}…`}
             aria-label={`Reply to ${convo.reservation.guest_name}`}
             rows={3}
@@ -682,6 +695,12 @@ function ReplyBox({ convo, claudeReady, inserted, onChange, reload }: {
         <button className="btn btn-send" disabled={!!busy || drafting || !text.trim() || needsFill} onClick={send}>
           <Send size={18} aria-hidden="true" /> {busy === 'send' ? 'Sending…' : sendLabel(convo.reservation.platform)}
         </button>
+        {text.trim() && !busy && !drafting && (
+          <button className="btn btn-small" onClick={cancel}><X size={15} aria-hidden="true" /> Cancel</button>
+        )}
+        {dropped && !text.trim() && (
+          <span className="muted small" role="status">Draft cleared. <button className="link-btn" onClick={bringBack}>Bring it back</button></span>
+        )}
         {claudeReady && (lastIsGuest || text.trim()) && (
           <div className="adjusts" role="group" aria-label="Suggested reply">
             <button className="btn btn-small" disabled={!!busy || drafting} onClick={() => suggest('')}>
