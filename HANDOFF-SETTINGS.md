@@ -138,3 +138,22 @@ Wait for Felipe's OK on the mock-up before writing code.
 - Felipe's 7 messages are imported (off), with the switch-over checklist.
 - AI-written messages work in Suggest mode with the hard rules above.
 - Short visual summary for Felipe: what's on, what's off, what he still needs to switch off in Hospitable.
+
+---
+
+## Status (Dec 5, 2026, night build)
+
+| Phase | State |
+|---|---|
+| A. Settings tabs (General · Connections · Properties) | ✅ shipped, old boxes unchanged |
+| B. Properties list + home page | ✅ shipped (only the Messages tab is filled in) |
+| C. Messages per home, grouped by event | ✅ shipped; `/scheduled` redirects here |
+| D. Import of Felipe's messages | ✅ 10 imported, **all off**, with the switch-over checklist |
+| E. AI-written messages | ✅ shipped; new ones start in Suggest; a "Weather and seasonal note" was added, off |
+
+Found while building:
+- **Door code:** Hospitable's API returns `smartlock_code: null` for every stay checked (past and upcoming), so check-in messages that use `%smartlock_code%` will always wait for Felipe's OK. Keep those two in Hospitable, or use a home field if the code never changes.
+- **Photos:** sending supports `images`, but the photo needs a public https link; Savannah can't host it yet.
+- **Weather:** there's no forecast source yet (Open-Meteo, free and keyless, would fit; needs Felipe's OK).
+- Not possible through the API: payment issue, pre-approval / special offer / denied events.
+- Database backup from before the restart: `data/savannah.db.before-messages-2026-12-05`.
