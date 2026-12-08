@@ -2,7 +2,7 @@ import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   ArrowDownLeft, ArrowUpRight, Bookmark, CalendarClock, ChevronDown, ChevronRight, CircleAlert, Download,
-  Landmark, LineChart, Printer, RefreshCw, Save, Scale, TrendingUp, Waves, X,
+  Landmark, LineChart, Printer, RefreshCw, Save, Scale, Table2, TrendingUp, Waves, Workflow, X,
 } from 'lucide-react'
 import { CircleCheck } from 'lucide-react'
 import {
@@ -10,6 +10,8 @@ import {
   type BalanceSheet, type Booking, type CashFlow, type Detail, type PL, type ReportConfig, type ReportRow, type ReportSection, type SavedView, type Upcoming,
 } from '../api'
 import CashForecast from './CashForecast'
+import { FlowPanel } from '../components/FlowChart'
+import { bsFlows, cashFlows, plFlows } from '../flows'
 
 type ReportKey = 'pl' | 'cashflow' | 'bs' | 'upcoming' | 'forecast'
 
@@ -63,6 +65,12 @@ const DEFAULT: ReportConfig = {
   show: { total: true, pct: false, prev: true, change: true }, expand: true,
 }
 
+type FlowOpts = { on: boolean; detail: boolean; setDetail: (v: boolean) => void }
+
+function savedView(): 'table' | 'flow' {
+  try { return localStorage.getItem('savannah.reportView') === 'flow' ? 'flow' : 'table' } catch { return 'table' }
+}
+
 function withDates(c: ReportConfig, first: string | null): ReportConfig {
   const r = presetRange(c.preset, first)
   return r ? { ...c, start: r[0], end: r[1] } : c
@@ -75,7 +83,8 @@ export default function Reports() {
     try { return (localStorage.getItem('savannah.report') as ReportKey) || 'pl' } catch { return 'pl' }
   })
   const [first, setFirst] = useState<string | null>(null)
-  const [cfg, setCfg] = useState<ReportConfig>(withDates(DEFAULT, null))
+  const [cfg, setCfg] = useState<ReportConfig>(() => withDates({ ...DEFAULT, view: savedView() }, null))
+  const [detail, setDetail] = useState(() => { try { return localStorage.getItem('savannah.flowDetail') === '1' } catch { return false } })
   const [views, setViews] = useState<SavedView[]>([])
 
   useEffect(() => {
@@ -83,6 +92,10 @@ export default function Reports() {
     api.views().then(setViews).catch(() => {})
   }, [])
   useEffect(() => { try { localStorage.setItem('savannah.report', report) } catch { /* private mode */ } }, [report])
+  useEffect(() => { try { localStorage.setItem('savannah.reportView', cfg.view || 'table') } catch { /* private mode */ } }, [cfg.view])
+  useEffect(() => { try { localStorage.setItem('savannah.flowDetail', detail ? '1' : '0') } catch { /* private mode */ } }, [detail])
+  const flow: FlowOpts = { on: cfg.view === 'flow', detail, setDetail }
+  const hasFlow = report === 'pl' || report === 'cashflow' || report === 'bs'
 
   const update = (patch: Partial<ReportConfig>) => setCfg((c) => withDates({ ...c, ...patch }, first))
 
@@ -92,24 +105,32 @@ export default function Reports() {
         <h1 className="display">Reports</h1>
       </header>
 
-      <div className="report-switch" role="tablist" aria-label="Report">
-        {REPORTS.map(({ key, label, icon: Icon }) => (
-          <button key={key} role="tab" aria-selected={report === key} className={report === key ? 'is-on' : ''} onClick={() => setReport(key)}>
-            <Icon size={18} aria-hidden="true" /> {label}
-          </button>
-        ))}
+      <div className="report-switch-row">
+        <div className="report-switch" role="tablist" aria-label="Report">
+          {REPORTS.map(({ key, label, icon: Icon }) => (
+            <button key={key} role="tab" aria-selected={report === key} className={report === key ? 'is-on' : ''} onClick={() => setReport(key)}>
+              <Icon size={18} aria-hidden="true" /> {label}
+            </button>
+          ))}
+        </div>
+        {hasFlow && (
+          <div className="view-switch" role="group" aria-label="Show as">
+            <button aria-pressed={!flow.on} onClick={() => update({ view: 'table' })}><Table2 size={16} aria-hidden="true" /> Table</button>
+            <button aria-pressed={flow.on} onClick={() => update({ view: 'flow' })}><Workflow size={16} aria-hidden="true" /> Flow</button>
+          </div>
+        )}
       </div>
 
       {(report === 'pl' || report === 'cashflow') && (
         <>
           <Controls cfg={cfg} update={update} report={report} />
-          <SavedViews report={report} views={views} setViews={setViews} cfg={cfg} apply={(c) => setCfg(withDates(c, first))} />
+          <SavedViews report={report} views={views} setViews={setViews} cfg={cfg} apply={(c) => setCfg((cur) => withDates({ ...c, view: c.view ?? cur.view }, first))} />
         </>
       )}
 
-      {report === 'pl' && <ProfitLoss cfg={cfg} update={update} />}
-      {report === 'cashflow' && <CashFlowReport cfg={cfg} />}
-      {report === 'bs' && <BalanceSheetReport />}
+      {report === 'pl' && <ProfitLoss cfg={cfg} update={update} flow={flow} />}
+      {report === 'cashflow' && <CashFlowReport cfg={cfg} flow={flow} />}
+      {report === 'bs' && <BalanceSheetReport flow={flow} />}
       {report === 'upcoming' && <ComingIncome />}
       {report === 'forecast' && <CashForecast />}
     </div>
@@ -479,7 +500,7 @@ function useReport<T>(fetcher: () => Promise<T>, deps: unknown[]) {
 
 // ---------- Profit & Loss ----------
 
-function ProfitLoss({ cfg, update }: { cfg: ReportConfig; update: (p: Partial<ReportConfig>) => void }) {
+function ProfitLoss({ cfg, update, flow }: { cfg: ReportConfig; update: (p: Partial<ReportConfig>) => void; flow: FlowOpts }) {
   const [drill, setDrill] = useState<DrillTarget | null>(null)
   const ready = !!cfg.start && !!cfg.end
   const { data, error, loading } = useReport<PL | null>(() => (ready ? api.pl(cfg) : Promise.resolve(null)), [cfg.start, cfg.end, cfg.breakdown, cfg.compare])
@@ -487,6 +508,7 @@ function ProfitLoss({ cfg, update }: { cfg: ReportConfig; update: (p: Partial<Re
   const incomeTotal = data ? data.lines.total_income[n] : 0
   const cols = useColumns(cfg, data?.columns ?? [], !!data?.has_prev, incomeTotal)
   const bookings = useBookings()
+  const model = useMemo(() => (data && flow.on ? plFlows(data, flow.detail) : null), [data, flow.on, flow.detail])
 
   if (error) return <p className="error" role="alert">{error}</p>
   if (!data) return <p className="muted">{loading ? 'Adding things up…' : ''}</p>
@@ -531,18 +553,26 @@ function ProfitLoss({ cfg, update }: { cfg: ReportConfig; update: (p: Partial<Re
         </p>
       )}
 
-      {n > 1
-        ? <InOutBars labels={data.columns} income={data.columns.map((_, i) => perCol(i).inc)} expenses={data.columns.map((_, i) => perCol(i).exp)} booked={booked.slice(0, n)} />
-        : topExpenses.length > 0 && <TopBars title="Where the money went" items={topExpenses} tone="out" />}
+      {model ? (
+        <FlowPanel model={model} kind="income" title="Where the money came from and went" detail={flow.detail} setDetail={flow.setDetail}
+          note={n > 1 ? 'Totals for the whole period. Click a box to see its transactions.' : undefined}
+          onPick={(nd) => setDrill({ report: 'pl', path: nd.path!, title: nd.id, start: data.ranges[n][0], end: data.ranges[n][1] })} />
+      ) : (
+        <>
+          {n > 1
+            ? <InOutBars labels={data.columns} income={data.columns.map((_, i) => perCol(i).inc)} expenses={data.columns.map((_, i) => perCol(i).exp)} booked={booked.slice(0, n)} />
+            : topExpenses.length > 0 && <TopBars title="Where the money went" items={topExpenses} tone="out" />}
 
-      <div className="table-tools">
-        <button className="link-btn" onClick={() => update({ expand: !cfg.expand })}>
-          {cfg.expand ? 'Close all sub-categories' : 'Open all sub-categories'}
-        </button>
-      </div>
-      <ReportTable sections={data.sections} cols={cols} lines={lines} expand={cfg.expand}
-        csvName={`Profit and Loss ${cfg.start} to ${cfg.end}.csv`} title="Profit & Loss"
-        onDrill={(r, i) => setDrill({ report: 'pl', path: r.path, title: r.name, start: data.ranges[i][0], end: data.ranges[i][1] })} />
+          <div className="table-tools">
+            <button className="link-btn" onClick={() => update({ expand: !cfg.expand })}>
+              {cfg.expand ? 'Close all sub-categories' : 'Open all sub-categories'}
+            </button>
+          </div>
+          <ReportTable sections={data.sections} cols={cols} lines={lines} expand={cfg.expand}
+            csvName={`Profit and Loss ${cfg.start} to ${cfg.end}.csv`} title="Profit & Loss"
+            onDrill={(r, i) => setDrill({ report: 'pl', path: r.path, title: r.name, start: data.ranges[i][0], end: data.ranges[i][1] })} />
+        </>
+      )}
       {drill && <DrillPanel {...drill} onClose={() => setDrill(null)} />}
     </div>
   )
@@ -550,12 +580,13 @@ function ProfitLoss({ cfg, update }: { cfg: ReportConfig; update: (p: Partial<Re
 
 // ---------- Cash flow ----------
 
-function CashFlowReport({ cfg }: { cfg: ReportConfig }) {
+function CashFlowReport({ cfg, flow }: { cfg: ReportConfig; flow: FlowOpts }) {
   const [drill, setDrill] = useState<DrillTarget | null>(null)
   const ready = !!cfg.start && !!cfg.end
   const { data, error, loading } = useReport<CashFlow | null>(() => (ready ? api.cashflow(cfg) : Promise.resolve(null)), [cfg.start, cfg.end, cfg.breakdown])
   const cols = useColumns({ ...cfg, show: { ...cfg.show, pct: false } }, data?.columns ?? [], false)
   const bookings = useBookings()
+  const model = useMemo(() => (data && flow.on ? cashFlows(data, flow.detail) : null), [data, flow.on, flow.detail])
   if (error) return <p className="error" role="alert">{error}</p>
   if (!data) return <p className="muted">{loading ? 'Adding things up…' : ''}</p>
   const n = data.columns.length
@@ -573,14 +604,21 @@ function CashFlowReport({ cfg }: { cfg: ReportConfig }) {
         { label: 'Change in cash', cents: data.net_change[n], tone: 'net' },
         ...(booked[n] > 0 ? [{ label: 'Booked, coming', cents: booked[n], tone: 'booked' as const, note: 'From Hospitable, not paid yet' }] : []),
       ]} />
-      {n > 1 && (
+      {model && (
+        <FlowPanel model={model} kind="cashflow" title="How cash moved" detail={flow.detail} setDetail={flow.setDetail}
+          note={`${n > 1 ? 'Totals for the whole period. ' : ''}Click a box to see its transactions. Red is cash taken from what was already in the bank.`}
+          onPick={(nd) => setDrill({ report: 'cashflow', path: nd.path!, title: nd.id, start: data.ranges[n][0], end: data.ranges[n][1] })} />
+      )}
+      {!model && n > 1 && (
         <InOutBars labels={data.columns} names={['Cash in', 'Cash out']} netName="Change" title="Cash in and out"
           income={data.columns.map((_, i) => all.reduce((a, r) => a + Math.max(r.values[i], 0), 0))}
           expenses={data.columns.map((_, i) => all.reduce((a, r) => a + Math.max(-r.values[i], 0), 0))} booked={booked.slice(0, n)} />
       )}
-      <ReportTable sections={data.sections} cols={cols} lines={[{ label: 'Change in cash', values: data.net_change, strong: true }]}
-        expand={cfg.expand} csvName={`Cash flow ${cfg.start} to ${cfg.end}.csv`} title="Cash flow"
-        onDrill={(r, i) => setDrill({ report: 'cashflow', path: r.path, title: r.name, start: data.ranges[i][0], end: data.ranges[i][1] })} />
+      {!model && (
+        <ReportTable sections={data.sections} cols={cols} lines={[{ label: 'Change in cash', values: data.net_change, strong: true }]}
+          expand={cfg.expand} csvName={`Cash flow ${cfg.start} to ${cfg.end}.csv`} title="Cash flow"
+          onDrill={(r, i) => setDrill({ report: 'cashflow', path: r.path, title: r.name, start: data.ranges[i][0], end: data.ranges[i][1] })} />
+      )}
       {drill && <DrillPanel {...drill} onClose={() => setDrill(null)} />}
       <p className="muted small">Bank accounts included: {data.bank_accounts.join(', ')}.</p>
     </div>
@@ -787,12 +825,13 @@ function bsDate(key: string): string | null {
   }
 }
 
-function BalanceSheetReport() {
+function BalanceSheetReport({ flow }: { flow: FlowOpts }) {
   const [preset, setPreset] = useState('today')
   const [asOf, setAsOf] = useState(bsDate('today')!)
   const [compare, setCompare] = useState('')
   const [drill, setDrill] = useState<DrillTarget | null>(null)
   const { data, error, loading } = useReport<BalanceSheet>(() => api.balanceSheet(asOf, compare), [asOf, compare])
+  const model = useMemo(() => (data && flow.on ? bsFlows(data, flow.detail) : null), [data, flow.on, flow.detail])
 
   const cols: Col[] = (data?.columns ?? []).map((label, i) => ({ label, get: (v) => fmt(v[i]), idx: i, className: i === 0 ? 'col-total' : 'col-soft' }))
   const by = (side: string) => (data?.sections ?? []).filter((s) => s.side === side)
@@ -831,8 +870,13 @@ function BalanceSheetReport() {
             {data.balanced ? <CircleCheck size={18} aria-hidden="true" /> : <CircleAlert size={18} aria-hidden="true" />}
             {data.balanced ? 'Balanced: what you own equals what you owe plus your equity.' : "Doesn't balance yet. Some transactions may be missing a category."}
           </p>
-          <OwnOwe own={data.totals.assets[0]} owe={data.totals.liabilities[0]} equity={data.totals.equity[0]} />
-          <ReportTable
+          {model && (
+            <FlowPanel model={model} kind="balance" title="What you own, and who has a claim on it" detail={flow.detail} setDetail={flow.setDetail}
+              note={`On ${data.columns[0]}. Click a box to see its transactions.`}
+              onPick={(nd) => setDrill({ report: 'bs', path: nd.path!, title: nd.id, start: '', end: data.dates[0] })} />
+          )}
+          {!model && <OwnOwe own={data.totals.assets[0]} owe={data.totals.liabilities[0]} equity={data.totals.equity[0]} />}
+          {!model && <ReportTable
             sections={[...by('assets'), ...by('liabilities'), ...by('equity')]}
             cols={cols}
             lines={[
@@ -844,7 +888,7 @@ function BalanceSheetReport() {
             csvName={`Balance sheet ${asOf}.csv`}
             title="Balance sheet"
             onDrill={(r, i) => setDrill({ report: 'bs', path: r.path, title: r.name, start: '', end: data.dates[i] })}
-          />
+          />}
           {drill && <DrillPanel {...drill} onClose={() => setDrill(null)} />}
         </div>
       )}

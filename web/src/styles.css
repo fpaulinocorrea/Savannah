@@ -1719,3 +1719,32 @@ a.app-card:hover { border-color: var(--line-strong); }
 }
 .ctr-form .field input { min-width: 0; width: 100%; box-sizing: border-box; }
 .ctr .acc-head .btn-row .cat-select { width: auto; min-width: 0; flex: 0 0 auto; }
+
+/* ---------- Reports: Table | Flow ---------- */
+.report-switch-row { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+.view-switch { display: inline-flex; border: 1px solid var(--line-strong); border-radius: 10px; overflow: hidden; background: var(--surface); }
+.view-switch button { border: 0; background: none; font: inherit; font-size: 14px; color: var(--stone); padding: 7px 14px; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.view-switch button + button { border-left: 1px solid var(--line); }
+.view-switch button[aria-pressed='true'] { background: var(--acacia-soft); color: var(--acacia-ink); font-weight: 600; }
+.view-switch button:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.flow-detail { display: inline-flex; gap: 6px; align-items: center; font-size: 14px; color: var(--stone); cursor: pointer; }
+.flow { position: relative; overflow-x: auto; overflow-y: hidden; }
+.flow svg { display: block; }
+.flow-links path { fill: none; stroke-opacity: 0.3; transition: stroke-opacity 0.15s; }
+.flow-links path:hover, .flow-links path.is-lit { stroke-opacity: 0.6; }
+.flow-links path.is-dim { stroke-opacity: 0.14; }
+@media (prefers-reduced-motion: reduce) { .flow-links path { transition: none; } }
+.flow-node.can-pick { cursor: pointer; }
+.flow-node:focus-visible { outline: none; }
+.flow-node:focus-visible rect { stroke: var(--focus); stroke-width: 3px; }
+.flow text { font-family: var(--font-body); font-size: 12px; fill: var(--ink); }
+.flow .fl-name { font-weight: 600; }
+.flow .fl-val { fill: var(--stone); font-family: var(--font-mono); font-size: 12px; }
+.flow .is-mid text { paint-order: stroke; stroke: var(--surface); stroke-width: 4px; stroke-linejoin: round; }
+.flow-node.can-pick:hover .fl-name { text-decoration: underline; }
+.flow-tip { position: absolute; z-index: 5; pointer-events: none; background: var(--bark); color: var(--haze); padding: 8px 12px; border-radius: 10px; display: grid; gap: 2px; font-size: 13px; white-space: nowrap; }
+.flow-tip .ft-head { font-weight: 600; }
+.flow-foot { display: flex; gap: 8px 16px; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+.flow-sa { display: inline-flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+@media print { .view-switch, .flow-detail, .flow-sa { display: none !important; } .flow-panel { break-inside: avoid; } }
+.flow .fl-lead { stroke: var(--line-strong); stroke-width: 1; }

@@ -221,3 +221,42 @@ def delete_view(view_id: int, db: Session = Depends(require_login)):
         db.delete(v)
         db.commit()
     return {"ok": True}
+
+
+# ---------- Open in SankeyArt ----------
+
+SANKEYART_MCP = "https://mcp.sankeyart.com/"
+
+
+class SankeyArtBody(BaseModel):
+    diagram: dict
+
+
+@router.post("/api/reports/sankeyart")
+async def open_in_sankeyart(body: SankeyArtBody, db: Session = Depends(require_login)):
+    """Send the Flow view's totals to SankeyArt (no account needed) and return its editor link."""
+    import httpx
+
+    flows = body.diagram.get("flows")
+    if not isinstance(flows, list) or not flows or len(flows) > 300:
+        raise HTTPException(422, "There's nothing to draw for this period.")
+    call = {
+        "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": {"name": "draft_sankey", "arguments": {"diagram": body.diagram}},
+    }
+    headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream", "MCP-Protocol-Version": "2025-06-18"}
+    try:
+        async with httpx.AsyncClient(timeout=30) as c:
+            r = await c.post(SANKEYART_MCP, json=call, headers=headers)
+        r.raise_for_status()
+        text = r.text
+        if text.lstrip().startswith("event:") or text.lstrip().startswith("data:"):
+            text = next(line[5:] for line in text.splitlines() if line.startswith("data:"))
+        result = json.loads(text).get("result") or {}
+    except (httpx.HTTPError, ValueError, StopIteration):
+        raise HTTPException(502, "SankeyArt didn't answer. Try again in a minute.")
+    url = (result.get("structuredContent") or {}).get("editor_url")
+    if result.get("isError") or not url:
+        msg = " ".join(c.get("text", "") for c in result.get("content", []) if isinstance(c, dict)).strip()
+        raise HTTPException(502, f"SankeyArt couldn't draw this: {msg[:200]}" if msg else "SankeyArt couldn't draw this.")
+    return {"editor_url": url}

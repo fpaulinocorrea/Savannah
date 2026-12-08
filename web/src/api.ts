@@ -244,6 +244,7 @@ export type ReportConfig = {
   compare: '' | 'prev_period' | 'prev_year'
   show: { total: boolean; pct: boolean; prev: boolean; change: boolean }
   expand: boolean
+  view?: 'table' | 'flow'
 }
 export type SavedView = { id: number; name: string; report: 'pl' | 'cashflow' | 'upcoming' | 'bs'; config: ReportConfig }
 
@@ -435,6 +436,7 @@ export const api = {
   forecast: (refresh = false) => request<Forecast>('GET', `/reports/forecast${refresh ? '?refresh=true' : ''}`),
   setForecastChoices: (c: ForecastChoices) => request('POST', '/reports/forecast/choices', c),
   setForecastMin: (cents: number) => request<{ min_cents: number }>('POST', '/reports/forecast/minimum', { cents }),
+  sankeyArt: (diagram: unknown) => request<{ editor_url: string }>('POST', '/reports/sankeyart', { diagram }),
   balanceSheet: (asOf: string, compare: string) => request<BalanceSheet>('GET', `/reports/balance-sheet?as_of=${asOf}&compare=${compare}`),
   detail: (report: 'pl' | 'cashflow' | 'bs', path: string, start: string, end: string) =>
     request<Detail>('GET', `/reports/detail?report=${report}&path=${encodeURIComponent(path)}&start=${start}&end=${end}`),

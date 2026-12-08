@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reports: flow view proposal</title>
+<style>
+:root{
+  --haze:#F6F7F5;--surface:#fff;--ink:#101413;--stone:#4A524E;--line:#E3E6E2;
+  --gold:#F0B24A;--gold-soft:#FDF1DC;--gold-ink:#8A4B06;--danger:#B42318;--danger-soft:#FDECEA;
+  --acacia:#17694A;--acacia-soft:#E6F2EC;--acacia-ink:#0F5138;--invest:#2F55C8;
+  --font:'Geist Variable','Geist',system-ui,sans-serif;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--haze);color:var(--ink);font:15px/1.55 var(--font)}
+main{max-width:1080px;margin:0 auto;padding:48px 24px 96px}
+h1{font-size:34px;letter-spacing:-.02em;margin:0 0 6px}
+h2{font-size:22px;letter-spacing:-.01em;margin:56px 0 8px}
+h3{font-size:16px;margin:0 0 4px}
+p.lead{color:var(--stone);font-size:17px;max-width:720px;margin:0}
+.meta{color:var(--stone);font-size:13px;margin-bottom:28px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:22px;margin-top:16px}
+.tag{display:inline-block;font-size:12px;font-weight:600;padding:2px 8px;border-radius:99px}
+.t-warn{background:var(--gold-soft);color:var(--gold-ink)}
+.t-bad{background:var(--danger-soft);color:var(--danger)}
+.t-ok{background:var(--acacia-soft);color:var(--acacia-ink)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px}
+.find{display:flex;gap:12px;align-items:flex-start}
+.find p{margin:2px 0 0;color:var(--stone)}
+/* mock app frame */
+.app{background:var(--surface);border:1px solid var(--line);border-radius:16px;margin-top:16px;overflow:hidden}
+.app-top{display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:14px 18px;border-bottom:1px solid var(--line)}
+.pill{border:1px solid var(--line);background:var(--surface);border-radius:99px;padding:6px 12px;font:inherit;font-size:14px;color:var(--stone);cursor:pointer}
+.pill[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:#fff}
+.seg{margin-left:auto;display:flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.seg button{border:0;background:none;padding:6px 14px;font:inherit;font-size:14px;color:var(--stone);cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--acacia-soft);color:var(--acacia-ink);font-weight:600}
+.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:1px;background:var(--line);border-bottom:1px solid var(--line)}
+.tile{background:var(--surface);padding:14px 18px}
+.tile b{display:block;font-size:22px;letter-spacing:-.01em;font-variant-numeric:tabular-nums}
+.tile span{font-size:13px;color:var(--stone)}
+.tile .neg{color:var(--danger)}
+.chart{padding:18px;position:relative}
+.chart svg{width:100%;height:auto;display:block}
+.chart text{font:12px var(--font);fill:var(--ink)}
+.chart text.v{fill:var(--stone);font-variant-numeric:tabular-nums}
+.chart path.l{fill:none;stroke-opacity:.28;transition:stroke-opacity .15s}
+.chart path.l:hover,.chart path.l.hi{stroke-opacity:.6}
+.chart rect.n{cursor:pointer}
+.tip{position:absolute;pointer-events:none;background:var(--ink);color:#fff;font-size:12px;padding:6px 9px;border-radius:8px;opacity:0;transition:opacity .1s;white-space:nowrap}
+.foot{padding:10px 18px 16px;font-size:13px;color:var(--stone);display:flex;gap:16px;flex-wrap:wrap;align-items:center}
+.foot a{color:var(--acacia-ink)}
+.drawer{border-top:1px solid var(--line);padding:14px 18px;font-size:14px;display:none;background:#FBFBFA}
+.drawer.on{display:block}
+table{border-collapse:collapse;width:100%;font-size:14px}
+td,th{padding:7px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{font-weight:600;color:var(--stone);font-size:13px}
+td.num{text-align:right;font-variant-numeric:tabular-nums}
+ol li{margin:6px 0}
+.decide{border-left:4px solid var(--gold);background:var(--gold-soft)}
+code{font:13px 'Geist Mono',ui-monospace,monospace;background:var(--haze);padding:1px 5px;border-radius:5px}
+</style>
+</head>
+<body>
+<main>
+<h1>Reports: a flow view for the money</h1>
+<div class="meta">Proposal · Dec 7, 2026 · figures from the live books (P&amp;L and cash flow Jan 1 – Dec 7, 2026; balance sheet as of Dec 7, 2026)</div>
+<p class="lead">Each report becomes a picture you can read in five seconds: where the money came from, where it went, and what was left. The tables stay exactly as they are, one click away. I ran the three statement reports through SankeyArt to see how they read as flows. That surfaced the design below and a few bookkeeping issues worth fixing first.</p>
+
+<h2>1. What changes</h2>
+<div class="grid">
+  <div class="card"><h3>Table | Flow switch</h3><p style="color:var(--stone);margin:0">P&amp;L, Cash flow and Balance sheet get a two-button switch next to the period controls. The choice is remembered and saved with layouts.</p></div>
+  <div class="card"><h3>Three headline numbers</h3><p style="color:var(--stone);margin:0">Above each flow: money in, money out, what's left (or assets, debts, equity). Losses show in red, not hidden in a subtotal.</p></div>
+  <div class="card"><h3>Click a band to see the transactions</h3><p style="color:var(--stone);margin:0">Clicking a box opens the same transaction list the table rows open today (<code>/api/reports/detail</code>), so nothing new has to be built on the server.</p></div>
+  <div class="card"><h3>Optional: Open in SankeyArt</h3><p style="color:var(--stone);margin:0">A button sends the current flow to SankeyArt for a polished, exportable image (for a lender or partner). It's off unless you turn it on, because it sends your figures to an outside service.</p></div>
+</div>
+
+<h2>2. Mockups with your real numbers</h2>
+<p class="lead">These are interactive. Hover a band to see its amount, click a box to see what the drill-down would show.</p>
+
+<div class="app" id="app">
+  <div class="app-top">
+    <button class="pill" data-r="pl" aria-pressed="true">Profit &amp; Loss</button>
+    <button class="pill" data-r="cf" aria-pressed="false">Cash flow</button>
+    <button class="pill" data-r="bs" aria-pressed="false">Balance sheet</button>
+    <div class="seg"><button aria-pressed="false" disabled title="Today's table, unchanged">Table</button><button aria-pressed="true">Flow</button></div>
+  </div>
+  <div class="tiles" id="tiles"></div>
+  <div class="chart" id="chart"><div class="tip" id="tip"></div></div>
+  <div class="drawer" id="drawer"></div>
+  <div class="foot" id="foot"></div>
+</div>
+
+<h2>3. What the flows exposed in the current reports</h2>
+<p class="lead">Drawing a flow forces every dollar to have a source and a destination, so it shows things a table hides. These are worth deciding on before the flow view ships, because they'd show up big.</p>
+
+<div class="card find"><span class="tag t-bad">Fix</span><div><h3>2025 P&amp;L counts $55,612 of "Tax Returns" as rental income</h3><p>That's 36% of 2025 income. If these are personal or prior-year tax refunds, 2025 profit is overstated by about $55.6k (reported net income $51,189). It likely belongs in Owner investments.</p></div></div>
+<div class="card find"><span class="tag t-warn">Check</span><div><h3>Credit card rebates sit inside Expenses as a negative ($−1,079)</h3><p>A flow can't draw a negative band. The flow view would show rebates as money in; the table could do the same for consistency.</p></div></div>
+<div class="card find"><span class="tag t-warn">Check</span><div><h3>"Credit card payments" is a $19,082 black box in cash flow</h3><p>It's the fifth-largest outflow of 2026 but doesn't say what the cards bought. The card spending is already in the P&amp;L by category. The cash flow view could split card payments the same way.</p></div></div>
+<div class="card find"><span class="tag t-warn">Check</span><div><h3>Opening balance equity is still $−9,875</h3><p>It's usually cleared to zero once setup is finished. On the balance sheet flow it shows up as an unexplained hole in equity.</p></div></div>
+<div class="card find"><span class="tag t-ok">Worth seeing</span><div><h3>Mortgage interest is 47% of 2026 expenses</h3><p>$52,890 of $113,790. Bookings ($94,547) didn't cover costs this year. The $17,763 loss was funded by $19,516 of owner money. The flow makes this obvious at a glance; the table doesn't.</p></div></div>
+<div class="card find"><span class="tag t-warn">Small</span><div><h3>$1 of "Uncategorized Income" in 2026</h3><p>Harmless, but it shows as its own band until categorized.</p></div></div>
+
+<h2>4. How it gets built</h2>
+<div class="card">
+<ol>
+  <li><b>Drawn in the app, not by SankeyArt.</b> A small <code>FlowChart.tsx</code> using <code>d3-sankey</code> (about 10 kB) renders from the data the reports already return. No figures leave the app.</li>
+  <li><b>One adapter per report</b> turns sections into flows: P&amp;L (income → Money in → expense groups, loss/profit as a balancing band), Cash flow (sources → Cash in → uses, bank-balance change as the balancing band), Balance sheet (assets → Total assets → debts and equity).</li>
+  <li><b>Depth control</b> reuses the table's expand/collapse: top-level groups by default, sub-accounts when expanded. Bands under 1% fold into "Other".</li>
+  <li><b>Comparison</b>: when a comparison period is on, each box shows the previous amount and the % change underneath.</li>
+  <li><b>Print and PDF</b> include the flow above the table.</li>
+  <li><b>Open in SankeyArt</b> (only if you approve it): a button that sends the current flows and gives back an editor link. The SankeyArt connector is already set up for Claude, but the app would call it directly.</li>
+</ol>
+<p style="color:var(--stone);margin:8px 0 0">No database or API changes. Roughly: the chart component and adapters, the switch and tiles, then print styles.</p>
+</div>
+
+<h2>5. SankeyArt drafts</h2>
+<div class="card">
+<table>
+<tr><th>Report</th><th>Balances?</th><th>Editor link (works for a year)</th></tr>
+<tr><td>Profit &amp; Loss, 2026 to date</td><td>Yes. In $96,027 + loss $17,763 = out $113,790</td><td><a href="https://www.sankeyart.com/sankeys/open/eyJzYW5rZXkiOm51bGwsImRyYWZ0IjoiNTY4MDk5MTEtMzNiMi00Zjc5LWFlZTEtMWI2ODNkNGQ2NDNhIiwidXNlciI6bnVsbCwiYXNzaXN0YW50IjoiY2xhdWRlLWNvZGUifQ:1xaYL6:jWs-i5VRQoOicfpshdEz3r7y7EIwIJHxsF7yEpUwJd4/">Open P&amp;L</a></td></tr>
+<tr><td>Cash flow, 2026 to date</td><td>Yes. Bank balance down $5,398, matching the report</td><td><a href="https://www.sankeyart.com/sankeys/open/eyJzYW5rZXkiOm51bGwsImRyYWZ0IjoiZmJlNjYwNjMtNmMyZC00ZjFhLWJmZTgtYmJhMTllM2Y4M2RiIiwidXNlciI6bnVsbCwiYXNzaXN0YW50IjoiY2xhdWRlLWNvZGUifQ:1xaYL6:FfwMmvAm0G21jWLU6OTEc_YstrBLBpQ0ej9tHP2SVBA/">Open cash flow</a></td></tr>
+<tr><td>Balance sheet, Dec 7, 2026</td><td>Yes. $825,697 on both sides</td><td><a href="https://www.sankeyart.com/sankeys/open/eyJzYW5rZXkiOm51bGwsImRyYWZ0IjoiZDVmMWQ4M2QtMDJmNy00MzAxLTg1MWItMTRmMTk4OWM3ZWZiIiwidXNlciI6bnVsbCwiYXNzaXN0YW50IjoiY2xhdWRlLWNvZGUifQ:1xaYL8:3lGZtF8FKBnFmkFXmpqqKd-_DvevBxZD8vus9y_YtsU/">Open balance sheet</a></td></tr>
+</table>
+</div>
+
+<h2>6. What I need from you</h2>
+<div class="card decide">
+<ol style="margin:0">
+  <li>Approve the flow view as shown (switch, headline numbers, click-through).</li>
+  <li>The "Open in SankeyArt" button: include it, or leave it out so figures never leave the app?</li>
+  <li>The 2025 "Tax Returns" income: should I move it to Owner investments? This changes 2025 profit and your Schedule E figures, so check with your accountant first.</li>
+</ol>
+</div>
+</main>
+
+<script>
+const D = {
+ pl:{
+  tiles:[['$96,027','Money in'],['$113,790','Expenses'],['−$17,763','Net loss',1]],
+  note:'Jan 1 – Dec 7, 2026 · credit card rebates shown as money in',
+  colors:{'Net loss':'#B42318'},
+  flows:[
+   ['Bookings','Money in',94547],['Card rebates','Money in',1078.69],['Other income','Money in',401],
+   ['Money in','Expenses',96026.69],['Net loss','Expenses',17762.82],
+   ['Expenses','Mortgage interest',52915.56],['Expenses','Repairs & cleaning',21910],['Expenses','Supplies',15840.37],
+   ['Expenses','Insurance',8831.69],['Expenses','Utilities',5900.6],['Expenses','Taxes',3490.44],
+   ['Expenses','Software & office',2600.88],['Expenses','Legal & accounting',1508.95],['Expenses','Fees & licences',791.02],
+   ['Repairs & cleaning','Cleaning',19820],['Repairs & cleaning','Repairs & grounds',2090]
+  ]},
+ cf:{
+  tiles:[['$115,543','Cash in'],['$120,941','Cash out'],['−$5,398','Bank balance change',1]],
+  note:'Jan 1 – Dec 7, 2026 · the red band is cash taken from what was already in the bank',
+  colors:{'From bank balance':'#B42318','Owner investments':'#2F55C8'},
+  flows:[
+   ['Bookings paid out','Cash in',94547],['Owner investments','Cash in',19516.29],['Rebates & other','Cash in',1479.69],['From bank balance','Cash in',5398.32],
+   ['Cash in','Mortgage interest',52890.22],['Cash in','Repairs & cleaning',21910],['Cash in','Card payments',19081.8],
+   ['Cash in','Escrow',10670.48],['Cash in','Mortgage principal',8546.54],['Cash in','Utilities',3529.98],
+   ['Cash in','To other accounts',2878.07],['Cash in','Supplies & fees',934.21],['Cash in','Owner draws',500]
+  ]},
+ bs:{
+  tiles:[['$825,697','Assets'],['$741,665','Debts'],['$84,032','Your equity']],
+  note:'As of Dec 7, 2026 · the property is 98% of assets, the mortgage 88%',
+  colors:{"Owner's equity":'#17694A','Mortgages':'#8A4B06','Credit cards':'#B42318'},
+  flows:[
+   ['Building','Total assets',716056],['Land','Total assets',73944],['Closing costs','Total assets',11813.37],
+   ['Improvements','Total assets',10222.88],['Furniture','Total assets',8590.28],['Bank','Total assets',3503.07],['Escrow','Total assets',1567.23],
+   ['Total assets','Mortgages',724839.68],['Total assets','Credit cards',16824.83],['Total assets',"Owner's equity",84032.32]
+  ]}
+};
+const fmt=v=>'$'+Math.round(v).toLocaleString('en-US');
+const NS='http://www.w3.org/2000/svg';
+function el(t,a,p){const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);p&&p.appendChild(e);return e}
+
+function draw(key){
+  const d=D[key], chart=document.getElementById('chart'), tip=document.getElementById('tip');
+  chart.querySelector('svg')?.remove();
+  document.getElementById('drawer').classList.remove('on');
+  document.getElementById('tiles').innerHTML=d.tiles.map(([v,l,neg])=>`<div class="tile"><b class="${neg?'neg':''}">${v}</b><span>${l}</span></div>`).join('');
+  document.getElementById('foot').innerHTML=`<span>${d.note}</span><span>Click a box for its transactions</span>`;
+  // nodes in first-appearance order
+  const N=new Map(), node=n=>{if(!N.has(n))N.set(n,{n,in:[],out:[],col:0});return N.get(n)};
+  const L=d.flows.map(([s,t,v])=>{const l={s:node(s),t:node(t),v};l.s.out.push(l);l.t.in.push(l);return l});
+  // columns by longest path
+  let changed=true;while(changed){changed=false;for(const l of L)if(l.t.col<l.s.col+1){l.t.col=l.s.col+1;changed=true}}
+  const nodes=[...N.values()];nodes.forEach(n=>n.val=Math.max(n.in.reduce((a,l)=>a+l.v,0),n.out.reduce((a,l)=>a+l.v,0)));
+  const ncol=Math.max(...nodes.map(n=>n.col))+1;
+  const W=1000,H=460,pad=8,nw=12,gap=10,lw=150;
+  const cols=[...Array(ncol)].map((_,i)=>nodes.filter(n=>n.col===i));
+  const k=Math.min(...cols.map(c=>(H-2*pad-gap*(c.length-1))/c.reduce((a,n)=>a+n.val,0)));
+  const xstep=(W-2*lw-nw)/(ncol-1);
+  cols.forEach((c,i)=>{const tot=c.reduce((a,n)=>a+n.val*k,0)+gap*(c.length-1);let y=(H-tot)/2;
+    c.forEach(n=>{n.x=lw+i*xstep;n.y=y;n.h=Math.max(1,n.val*k);y+=n.h+gap;n.so=0;n.ti=0})});
+  const svg=el('svg',{viewBox:`0 0 ${W} ${H}`,role:'img','aria-label':'Flow diagram'});
+  chart.prepend(svg);
+  const color=n=>d.colors[n.n]||(n.col===0?'#17694A':n.out.length&&n.in.length?'#4A524E':'#7A8580');
+  const linkEls=[];
+  for(const l of L){const h=l.v*k,y0=l.s.y+l.s.so+h/2,y1=l.t.y+l.t.ti+h/2;l.s.so+=h;l.t.ti+=h;
+    const x0=l.s.x+nw,x1=l.t.x,m=(x0+x1)/2;
+    const p=el('path',{class:'l',d:`M${x0},${y0}C${m},${y0} ${m},${y1} ${x1},${y1}`,stroke:color(l.s.col===0||d.colors[l.s.n]?l.s:l.t),'stroke-width':Math.max(1,h)},svg);
+    p.addEventListener('mousemove',e=>{const r=chart.getBoundingClientRect();tip.textContent=`${l.s.n} → ${l.t.n}: ${fmt(l.v)}`;tip.style.left=(e.clientX-r.left+12)+'px';tip.style.top=(e.clientY-r.top+12)+'px';tip.style.opacity=1});
+    p.addEventListener('mouseleave',()=>tip.style.opacity=0);linkEls.push([l,p])}
+  for(const n of nodes){
+    const r=el('rect',{class:'n',x:n.x,y:n.y,width:nw,height:n.h,rx:2,fill:color(n)},svg);
+    r.addEventListener('click',()=>{const dr=document.getElementById('drawer');dr.classList.add('on');
+      dr.innerHTML=`<b>${n.n}</b> · ${fmt(n.val)} — here the app opens the same transaction list as the table row (Date · Payee · Account · Amount), with the period's total at the bottom.`;
+      linkEls.forEach(([l,p])=>p.classList.toggle('hi',l.s===n||l.t===n))});
+    const left=n.col===0, last=n.col===ncol-1;
+    const tx=left?n.x-6:n.x+nw+6, anchor=left?'end':'start', cy=n.y+n.h/2;
+    const t=el('text',{x:tx,y:cy-(n.h>22?2:0),'text-anchor':anchor,'dominant-baseline':n.h>22?'auto':'middle'},svg);t.textContent=n.n+(n.h>22?'':'  '+fmt(n.val));
+    if(n.h>22){const v=el('text',{class:'v',x:tx,y:cy+13,'text-anchor':anchor},svg);v.textContent=fmt(n.val)}
+  }
+}
+document.querySelectorAll('.pill').forEach(b=>b.addEventListener('click',()=>{
+  document.querySelectorAll('.pill').forEach(x=>x.setAttribute('aria-pressed',x===b));draw(b.dataset.r)}));
+draw('pl');
+</script>
+</body>
+</html>
