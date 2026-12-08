@@ -62,8 +62,9 @@ def overview(account: str = "", db: Session = Depends(require_login)):
         c = cats.get(t.category_id) if t and t.category_id else None
         key = c.id if c else ("cash" if p["is_cash"] else "none")
         g = groups.setdefault(key, {"name": c.name if c else ("Cash" if p["is_cash"] else "No category"), "target_pct": c.target_pct if c else None,
-                                    "items": 0, "value_cents": 0, "cost_cents": 0})
+                                    "items": 0, "value_cents": 0, "cost_cents": 0, "ids": []})
         g["items"] += 1
+        g["ids"].append(p["id"])
         g["value_cents"] += p["value_cents"]
         g["cost_cents"] += p["cost_cents"]
     for g in groups.values():
@@ -72,13 +73,29 @@ def overview(account: str = "", db: Session = Depends(require_login)):
         g["now_pct"] = round(g["value_cents"] / total * 100, 2) if total else 0
     return {
         "groups": sorted(groups.values(), key=lambda g: -g["value_cents"]) if cats else [],
-        "positions": pos[:12], "upcoming": b.calendar()[:6],
+        "positions": pos, "upcoming": _upcoming(b, 6),
         "totals": b.totals(), "composition": b.composition(),
         "gainers": [p for p in reversed(movers) if p["day_change_pct"] > 0][:5],
         "losers": [p for p in movers if p["day_change_pct"] < 0][:5],
-        "income_months": b.income_months(24), "income_years": b.income_years(), "future_months": b.future_months(),
-        "goal": b.goal(), "history": b.history(),
+        "income_months": b.income_months(24), "income_months_all": b.income_months_all(), "income_years": b.income_years(),
+        "future_months": b.future_months(), "goal": b.goal(), "history": b.history(),
     }
+
+
+def _upcoming(b: cv.Book, n: int) -> list[dict]:
+    """The next estimated payments, with the amount a share and how often it pays."""
+    fwd = b.forward_income()
+    held: dict[str, float] = {}
+    for h in b.holdings:
+        held[h.security_id] = held.get(h.security_id, 0) + h.quantity
+    out = []
+    for c in b.calendar()[:n]:
+        f = fwd.get(c["security_id"], {})
+        q = held.get(c["security_id"], 0)
+        tax = 1 - b.settings["tax_pct"] / 100
+        out.append({**c, "frequency": f.get("frequency", ""),
+                    "per_share": round(c["cents"] / tax / 100 / q, 4) if q and tax else None})
+    return out
 
 
 @router.get("/holdings")

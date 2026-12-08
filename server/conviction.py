@@ -9,6 +9,7 @@ returns, rebalancing) is worked out here from those two, with no paid market dat
 import asyncio
 import json
 import logging
+import re
 from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
 
@@ -448,6 +449,18 @@ class Book:
             out[t.security_id] += -t.amount_cents
         return out
 
+    def eligible_shares(self, security_id: str, t: InvTxn) -> float:
+        """Shares that earned a payment: the count the broker printed on it ("... HOLDING 15.0227"), else
+        what you held three weeks before it was paid (shares bought after the ex-dividend date don't earn it)."""
+        m = re.search(r"HOLDING\s+([\d.]+)", t.name or "")
+        if m:
+            try:
+                return float(m[1])
+            except ValueError:
+                pass
+        q = self.qty_on(security_id, t.date - timedelta(days=21))
+        return q if q > 0 else self.qty_on(security_id, t.date)
+
     def qty_on(self, security_id: str, d: date) -> float:
         """Shares held at the end of day d: today's count, minus later buys, plus later sells."""
         now = sum(h.quantity for h in self.holdings if h.security_id == security_id)
@@ -468,14 +481,24 @@ class Book:
                 continue
             per_share = []
             for t in pays:
-                q = self.qty_on(sid, t.date)
+                q = self.eligible_shares(sid, t)
                 if q > 0:
                     per_share.append((t, -t.amount_cents / q))
             if not per_share:
                 continue
             n = len(per_share)
-            freq = "Monthly" if n >= 10 else "Quarterly" if n >= 3 else "Twice a year" if n == 2 else "Yearly"
-            out[sid] = {"annual_cents": round(sum(ps for _, ps in per_share) * now), "frequency": freq,
+            # how often it pays, from the gaps between payments (a holding bought this year has only a few)
+            days = sorted(t.date for t, _ in per_share)
+            gaps = sorted((b - a).days for a, b in zip(days, days[1:]) if (b - a).days > 7)
+            gap = gaps[0] if gaps else None  # the shortest: a missing payment only makes gaps longer
+            if gap is None:
+                freq = "Yearly"
+            else:
+                freq = "Monthly" if gap <= 45 else "Quarterly" if gap <= 135 else "Twice a year" if gap <= 250 else "Yearly"
+            # a year of payments at the average rate: a payment missing from the history (one that fell
+            # during a transfer between brokers) doesn't shrink the estimate
+            per_year = {"Monthly": 12, "Quarterly": 4, "Twice a year": 2, "Yearly": 1}[freq]
+            out[sid] = {"annual_cents": round(sum(ps for _, ps in per_share) / n * per_year * now), "frequency": freq,
                         "payments": [(t.date, round(ps * now)) for t, ps in per_share]}
         return out
 
@@ -483,14 +506,24 @@ class Book:
         """Estimated payments for the next 12 months: each payment of the last year, a year on."""
         tax = 1 - self.settings["tax_pct"] / 100
         out = []
+        months = {"Monthly": 1, "Quarterly": 3, "Twice a year": 6, "Yearly": 12}
+        horizon = self.today + timedelta(days=365)
         for sid, f in self.forward_income().items():
             s = self.secs.get(sid)
-            for d, cents in f["payments"]:
-                nd = d + timedelta(days=365)
-                while nd <= self.today:
-                    nd += timedelta(days=365)
+            step = months[f["frequency"]]
+            each = f["annual_cents"] * step / 12
+            last = max(d for d, _ in f["payments"])
+            k = 1
+            while True:  # every `step` months after the last payment, for the next year
+                m = last.month - 1 + step * k
+                nd = date(last.year + m // 12, m % 12 + 1, min(last.day, 28))
+                k += 1
+                if nd <= self.today:
+                    continue
+                if nd > horizon:
+                    break
                 out.append({"date": nd.isoformat(), "security_id": sid, "ticker": s.ticker if s else "", "name": s.name if s else "",
-                            "cents": round(cents * tax), "status": "Estimated"})
+                            "cents": round(each * tax), "status": "Estimated"})
         for a in self.assets:
             if a.annual_income_cents:
                 for m in range(1, 13):
@@ -692,6 +725,13 @@ class Book:
                 out[k] += -t.amount_cents
         return [{"month": k, "cents": v} for k, v in out.items()]
 
+    def income_months_all(self) -> list[dict]:
+        inc = self.incomes()
+        if not inc:
+            return []
+        first = min(t.date for t in inc)
+        return self.income_months((self.today.year - first.year) * 12 + self.today.month - first.month + 1)
+
     def income_years(self) -> list[dict]:
         out: dict[int, int] = defaultdict(int)
         for t in self.incomes():
@@ -745,22 +785,29 @@ class Book:
         t = self.totals()
         kind = s.get("goal_kind") or "value"
         goal = int((s["goal_income_cents"] if kind == "income" else s["goal_value_cents"]) or 0)
+        years = self.projection(t, 1.0)
+        safe = self.projection(t, 0.5)  # the same plan with half the growth
+        reach = next((y["year"] for y in years if goal and (y["income_cents"] if kind == "income" else y["value_cents"]) >= goal), None)
+        current = t["annual_income_cents"] if kind == "income" else t["value_cents"]
+        n = max(6, (reach - self.today.year + 2) if reach else 11)
+        for y, sy in zip(years, safe):
+            y["safe_income_cents"], y["safe_value_cents"] = sy["income_cents"], sy["value_cents"]
+        return {"kind": kind, "goal_cents": goal, "current_cents": current, "reach_year": reach, "years": years[:n],
+                "ten_years_cents": years[10]["value_cents"], "progress_pct": round(current / goal * 100, 1) if goal else None}
+
+    def projection(self, t: dict, growth: float) -> list[dict]:
+        """Value and yearly income for the next 30 years with your settings; growth scales the growth rates."""
+        s = self.settings
         value, income = float(t["value_cents"]), float(t["annual_income_cents"])
         yld = income / value if value > 0 else 0.0
-        years: list[dict] = []
-        reach = None
+        pg, dg = s["price_growth_pct"] * growth / 100, s["div_growth_pct"] * growth / 100
+        out = []
         for y in range(0, 31):
-            years.append({"year": self.today.year + y, "income_cents": round(income), "value_cents": round(value)})
-            now = income if kind == "income" else value
-            if goal and reach is None and now >= goal:
-                reach = self.today.year + y
-            value = value * (1 + s["price_growth_pct"] / 100) + s["monthly_topup_cents"] * 12 + (income if s["reinvest"] else 0)
-            yld *= (1 + s["div_growth_pct"] / 100) / (1 + s["price_growth_pct"] / 100)
+            out.append({"year": self.today.year + y, "income_cents": round(income), "value_cents": round(value)})
+            value = value * (1 + pg) + s["monthly_topup_cents"] * 12 + (income if s["reinvest"] else 0)
+            yld *= (1 + dg) / (1 + pg)
             income = value * yld
-        current = t["annual_income_cents"] if kind == "income" else t["value_cents"]
-        return {"kind": kind, "goal_cents": goal, "current_cents": current, "reach_year": reach,
-                "years": years[: max(6, (reach - self.today.year + 2) if reach else 11)],
-                "progress_pct": round(current / goal * 100, 1) if goal else None}
+        return out
 
     def rebalance(self, amount_cents: int) -> list[dict]:
         """Split new money across what's furthest below its target."""

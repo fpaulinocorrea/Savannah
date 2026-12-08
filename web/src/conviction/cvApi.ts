@@ -29,16 +29,17 @@ export type YearCents = { year: number; cents: number }
 export type HistoryPoint = { day: string; value_cents: number; invested_cents: number }
 export type Goal = {
   kind: 'value' | 'income'; goal_cents: number; current_cents: number; reach_year: number | null; progress_pct: number | null
-  years: { year: number; income_cents: number; value_cents: number }[]
+  years: { year: number; income_cents: number; value_cents: number; safe_income_cents: number; safe_value_cents: number }[]
+  ten_years_cents: number
 }
-export type Group = { name: string; target_pct: number | null; items: number; value_cents: number; cost_cents: number; gain_cents: number; gain_pct: number | null; now_pct: number }
+export type Group = { name: string; target_pct: number | null; items: number; ids: string[]; value_cents: number; cost_cents: number; gain_cents: number; gain_pct: number | null; now_pct: number }
 export type Overview = {
   groups: Group[]; positions: Position[]; upcoming: Payment[]
   totals: Totals; composition: { holdings: Slice[]; kinds: Slice[]; accounts: Slice[]; categories: Slice[] }
-  gainers: Position[]; losers: Position[]; income_months: MonthCents[]; income_years: YearCents[]; future_months: MonthCents[]
+  gainers: Position[]; losers: Position[]; income_months: MonthCents[]; income_months_all: MonthCents[]; income_years: YearCents[]; future_months: MonthCents[]
   goal: Goal; history: HistoryPoint[]
 }
-export type Payment = { date: string; security_id: string; ticker: string; name: string; cents: number; status: string }
+export type Payment = { date: string; security_id: string; ticker: string; name: string; cents: number; status: string; frequency?: string; per_share?: number | null }
 export type Dividends = {
   totals: Totals; payers: Position[]; received: { id: string; date: string; ticker: string; name: string; kind: string; cents: number }[]
   income_months: MonthCents[]; income_years: YearCents[]; future_months: MonthCents[]; calendar: Payment[]; avg_growth_pct: number | null

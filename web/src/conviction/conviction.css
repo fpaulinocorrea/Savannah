@@ -380,3 +380,27 @@ html, body { overflow-x: clip; }
 .cv-pager select { font: inherit; margin-left: 4px; }
 .cv-history-sum { font-size: 14px; }
 .cv-nowrap { white-space: nowrap; }
+
+/* dashboard: hide values, 10 years, drill-down, selects, goal bar */
+[data-cv-hide] .cv .cv-stat-value, [data-cv-hide] .cv .cv-stat-sub, [data-cv-hide] .cv td.num,
+[data-cv-hide] .cv .cv-num, [data-cv-hide] .cv .cv-chart-read, [data-cv-hide] .cv .cv-donut-big,
+[data-cv-hide] .cv .cv-pos-row dd, [data-cv-hide] .cv .cv-quote, [data-cv-hide] .cv .cv-axis-label { filter: blur(7px); }
+.cv-stat-label-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.cv-eye { min-width: 28px; min-height: 28px; padding: 4px; }
+.cv-eye:hover { color: var(--invest-ink); }
+.cv-chip-btn { white-space: nowrap; margin-left: auto; font: inherit; font-size: 12px; padding: 4px 10px; border-radius: 999px; border: 0; background: var(--invest-soft); color: var(--invest-ink); cursor: pointer; }
+.cv-chip-btn:hover { background: var(--viz-muted); }
+.cv-chip-btn:focus-visible, .cv-row-btn:focus-visible, .cv-crumbs button:focus-visible, .cv-selects select:focus-visible { outline: 2px solid var(--invest); outline-offset: 1px; }
+.cv-ten { color: var(--bark); }
+.cv-stat-delta { font-size: 14px; font-weight: 500; margin-left: 4px; }
+.cv-row-open { cursor: pointer; }
+.cv-row-open:hover td { background: var(--invest-soft); }
+.cv-row-btn { font: inherit; font-weight: 600; border: 0; background: none; padding: 0; color: inherit; cursor: pointer; border-radius: 4px; }
+.cv-crumbs { display: flex; align-items: center; gap: 6px; font-size: 15px; margin-bottom: 8px; }
+.cv-crumbs button { font: inherit; border: 0; background: none; padding: 0; color: var(--invest-ink); cursor: pointer; border-radius: 4px; }
+.cv-crumbs button:hover { text-decoration: underline; }
+.cv-selects { display: flex; gap: 8px; }
+.cv-selects select { font: inherit; font-size: 13px; padding: 4px 8px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface); color: var(--bark); }
+.cv-goal-bar { height: 8px; border-radius: 999px; background: var(--line); overflow: hidden; margin-bottom: 12px; }
+.cv-goal-bar span { display: block; height: 100%; background: var(--invest); transform-origin: left; }
+.cv-event-sub { display: block; font-size: 12px; }
