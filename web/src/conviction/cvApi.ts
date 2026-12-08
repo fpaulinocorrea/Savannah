@@ -23,7 +23,7 @@ export type Position = {
   gain_cents: number | null; gain_pct: number | null; dividends_cents: number; annual_income_cents: number
   yield_pct: number; yield_on_cost_pct: number; frequency: string; day_change_pct: number | null; day_change_cents: number | null
 }
-export type Slice = { label: string; cents: number }
+export type Slice = { label: string; cents: number; to?: string; onPick?: () => void }
 export type MonthCents = { month: string; cents: number }
 export type YearCents = { year: number; cents: number }
 export type HistoryPoint = { day: string; value_cents: number; invested_cents: number }

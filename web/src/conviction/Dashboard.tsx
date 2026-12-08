@@ -45,9 +45,10 @@ function Portfolio({ data, keep }: { data: Overview; keep: string }) {
   const group = data.groups.find((g) => g.name === open) ?? null
   const byId = new Map(data.positions.map((p) => [p.id, p]))
   const holdings = group ? group.ids.map((id) => byId.get(id)).filter((p): p is Position => !!p) : data.groups.length ? [] : data.positions.slice(0, 12)
-  const donut = group
-    ? holdings.map((p) => ({ label: p.ticker || p.name, cents: p.value_cents }))
-    : data.groups.length ? data.groups.map((x) => ({ label: x.name, cents: x.value_cents })) : data.composition.holdings
+  // the legend opens what it names: a holding's page, or a category's holdings
+  const donut = group || !data.groups.length
+    ? (group ? holdings : data.positions).map((p) => ({ label: p.ticker || p.name, cents: p.value_cents, to: holdingLink(p) || undefined }))
+    : data.groups.map((x) => ({ label: x.name, cents: x.value_cents, onPick: () => setOpen(x.name) }))
   return (
     <Panel title={group ? undefined : 'Portfolio'} className="cv-portfolio"
       action={<Link className="cv-more" to={(data.groups.length ? '/conviction/rebalance' : '/conviction/holdings') + keep}>{data.groups.length ? 'Categories' : 'All holdings'}</Link>}>

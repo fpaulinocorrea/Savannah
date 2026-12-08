@@ -1,4 +1,5 @@
 import { useId, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { compact, usd, type Slice } from './cvApi'
 
 const SERIES = ['var(--viz-1)', 'var(--viz-2)', 'var(--viz-3)', 'var(--viz-4)', 'var(--viz-5)', 'var(--viz-6)', 'var(--viz-7)', 'var(--viz-8)']
@@ -76,7 +77,10 @@ export function Donut({ rows, total, label }: { rows: Slice[]; total: number; la
         {shown.map((r, i) => (
           <li key={r.label} onMouseEnter={() => setHot(i)} onMouseLeave={() => setHot(null)} className={hot === i ? 'is-hot' : ''}>
             <i style={{ background: seriesColor(i) }} />
-            <span className="cv-legend-name">{r.label}</span>
+            <span className="cv-legend-name">
+              {r.to ? <Link className="cv-row-link" to={r.to}>{r.label}</Link>
+                : r.onPick ? <button className="cv-row-btn cv-legend-btn" onClick={r.onPick}>{r.label}</button> : r.label}
+            </span>
             <span className="cv-num">{((r.cents / sum) * 100).toFixed(1)}%</span>
           </li>
         ))}
