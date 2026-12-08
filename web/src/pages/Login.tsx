@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { api, ApiError } from '../api'
 import Logo from '../components/Logo'
 import Horizon from '../components/Horizon'
@@ -7,6 +8,7 @@ export default function Login({ onDone }: { onDone: () => void }) {
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const navigate = useNavigate()
 
   async function submit(e: FormEvent) {
     e.preventDefault()
@@ -14,6 +16,7 @@ export default function Login({ onDone }: { onDone: () => void }) {
     setBusy(true)
     try {
       await api.login(password)
+      navigate('/apps', { replace: true }) // pick Savannah or Conviction first
       onDone()
     } catch (err) {
       setError((err as ApiError).message)

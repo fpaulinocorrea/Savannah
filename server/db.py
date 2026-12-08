@@ -63,7 +63,7 @@ engine = create_engine(
 
 
 def init_db() -> None:
-    from . import contractors, escrow, ledger, reports, scheduled  # noqa: F401  (registers the bookkeeping, report, escrow, contractor and scheduled-message tables)
+    from . import contractors, conviction, escrow, ledger, reports, scheduled  # noqa: F401  (registers the bookkeeping, report, escrow, contractor, scheduled-message and investment tables)
 
     config.ensure_folders()
     SQLModel.metadata.create_all(engine)

@@ -1,0 +1,664 @@
+"""Conviction: your investments (Schwab, Coinbase) through Plaid "Investments".
+
+Its own Plaid connections, kept apart from the books: nothing here touches the ledger.
+Plaid gives holdings (what you own today, with cost basis) and up to 24 months of
+investment transactions (buys, sells, dividends). Everything else (dividend forecast,
+returns, rebalancing) is worked out here from those two, with no paid market data.
+"""
+
+import asyncio
+import json
+import logging
+from collections import defaultdict
+from datetime import date, datetime, timedelta, timezone
+
+from sqlmodel import Field, Session, SQLModel, select
+
+from . import plaid
+from .db import engine, get_setting, set_setting, utcnow
+
+log = logging.getLogger("savannah.conviction")
+
+SYNC_EVERY_HOURS = 6
+HISTORY_DAYS = 730
+state = {"syncing": False, "last_sync_at": None, "last_error": ""}
+_lock = asyncio.Lock()
+
+FRIENDLY = {
+    "INVALID_PRODUCT": "Investments isn't turned on for your Plaid account. Turn it on at dashboard.plaid.com (Products), then try again.",
+    "PRODUCTS_NOT_SUPPORTED": "This institution doesn't share investments through Plaid.",
+    "NO_INVESTMENT_ACCOUNTS": "No investment accounts were found at this institution.",
+    "PRODUCT_NOT_READY": "The institution is still preparing your investments. Conviction will try again shortly.",
+}
+
+
+# ---------- tables ----------
+
+
+class InvLink(SQLModel, table=True):
+    """One Plaid sign-in (Schwab, Coinbase…)."""
+
+    item_id: str = Field(primary_key=True)
+    access_token: str
+    institution: str = ""
+    error: str = ""
+    added_at: datetime = Field(default_factory=utcnow)
+    last_sync_at: datetime | None = None
+
+
+class InvAccount(SQLModel, table=True):
+    id: str = Field(primary_key=True)  # Plaid account_id
+    item_id: str = Field(index=True)
+    name: str = ""
+    mask: str = ""
+    type: str = ""
+    subtype: str = ""
+    balance_cents: int | None = None
+    cash_cents: int | None = None
+    hidden: bool = False
+
+
+class InvSecurity(SQLModel, table=True):
+    id: str = Field(primary_key=True)  # Plaid security_id
+    ticker: str = ""
+    name: str = ""
+    type: str = ""  # equity, etf, mutual fund, cryptocurrency, cash, fixed income, derivative, other
+    is_cash: bool = False
+    price: float | None = None
+    price_as_of: str = ""
+    currency: str = "USD"
+
+
+class InvHolding(SQLModel, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+    account_id: str = Field(index=True)
+    security_id: str = Field(index=True)
+    quantity: float = 0
+    price: float = 0
+    value_cents: int = 0
+    cost_basis_cents: int | None = None
+
+
+class InvTxn(SQLModel, table=True):
+    id: str = Field(primary_key=True)  # Plaid investment_transaction_id
+    account_id: str = Field(index=True)
+    security_id: str = Field(default="", index=True)
+    date: date
+    name: str = ""
+    type: str = ""  # buy, sell, cash, fee, transfer, cancel
+    subtype: str = ""  # dividend, qualified dividend, interest, deposit, withdrawal…
+    quantity: float = 0
+    price: float = 0
+    amount_cents: int = 0  # Plaid sign: positive = cash out of the account
+    fees_cents: int = 0
+
+
+class InvPrice(SQLModel, table=True):
+    """Price of each security on each day Conviction synced: day change and price history going forward."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    security_id: str = Field(index=True)
+    day: date = Field(index=True)
+    price: float = 0
+
+
+class InvSnapshot(SQLModel, table=True):
+    """Value of each account at the end of each day Conviction synced."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    account_id: str = Field(index=True)  # "manual" for your own assets
+    day: date = Field(index=True)
+    value_cents: int = 0
+    invested_cents: int = 0
+
+
+class InvCategory(SQLModel, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+    name: str
+    target_pct: float = 0  # share of the whole portfolio
+    sort: int = 0
+
+
+class InvTarget(SQLModel, table=True):
+    """Which category a security is in, and its share inside that category."""
+
+    security_id: str = Field(primary_key=True)
+    category_id: int | None = None
+    target_pct: float = 0
+
+
+class InvAsset(SQLModel, table=True):
+    """Something Plaid can't see: a rental, a CD, a private stake."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    name: str
+    kind: str = "other"
+    value_cents: int = 0
+    invested_cents: int = 0
+    annual_income_cents: int = 0
+    updated_at: datetime = Field(default_factory=utcnow)
+
+
+# ---------- Plaid ----------
+
+
+async def link_token(db: Session, access_token: str | None = None) -> str:
+    client_id, secret = plaid.keys(db)
+    body = {"user": {"client_user_id": "savannah-owner"}, "client_name": "Conviction", "country_codes": ["US"], "language": "en"}
+    if access_token:
+        body["access_token"] = access_token
+    else:
+        body["products"] = ["investments"]
+    try:
+        data = await plaid.call(client_id, secret, "/link/token/create", body)
+    except plaid.PlaidError as e:
+        raise plaid.PlaidError(FRIENDLY.get(e.code, str(e)), e.code)
+    return data["link_token"]
+
+
+async def connect(public_token: str, institution: str) -> None:
+    with Session(engine) as db:
+        client_id, secret = plaid.keys(db)
+        data = await plaid.call(client_id, secret, "/item/public_token/exchange", {"public_token": public_token})
+        item_id, access = data["item_id"], data["access_token"]
+        if not db.get(InvLink, item_id):
+            set_setting(db, "plaid_items_used", str(plaid.items_used(db) + 1))
+        link = db.get(InvLink, item_id) or InvLink(item_id=item_id, access_token=access)
+        link.access_token, link.institution, link.error = access, institution, ""
+        db.add(link)
+        db.commit()
+
+
+def _cents(v) -> int | None:
+    return round(float(v) * 100) if isinstance(v, (int, float)) else None
+
+
+async def _sync_link(db: Session, link: InvLink, client_id: str, secret: str) -> None:
+    data = await plaid.call(client_id, secret, "/investments/holdings/get", {"access_token": link.access_token})
+    today = date.today()
+    for a in data.get("accounts", []):
+        row = db.get(InvAccount, a["account_id"]) or InvAccount(id=a["account_id"], item_id=link.item_id)
+        row.name = a.get("name") or a.get("official_name") or ""
+        row.mask, row.type, row.subtype = a.get("mask") or "", a.get("type") or "", a.get("subtype") or ""
+        bal = a.get("balances") or {}
+        row.balance_cents = _cents(bal.get("current"))
+        row.cash_cents = _cents(bal.get("available"))
+        db.add(row)
+    for s in data.get("securities", []):
+        row = db.get(InvSecurity, s["security_id"]) or InvSecurity(id=s["security_id"])
+        row.ticker = s.get("ticker_symbol") or ""
+        row.name = s.get("name") or row.ticker
+        row.type = s.get("type") or "other"
+        row.is_cash = bool(s.get("is_cash_equivalent")) or row.type == "cash"
+        if s.get("close_price") is not None:
+            row.price = float(s["close_price"])
+            row.price_as_of = s.get("close_price_as_of") or ""
+        row.currency = s.get("iso_currency_code") or "USD"
+        db.add(row)
+    accounts = {a["account_id"] for a in data.get("accounts", [])}
+    for old in db.exec(select(InvHolding).where(InvHolding.account_id.in_(accounts))).all():
+        db.delete(old)
+    prices: dict[str, float] = {}
+    for h in data.get("holdings", []):
+        price = float(h.get("institution_price") or 0)
+        db.add(InvHolding(
+            account_id=h["account_id"], security_id=h["security_id"], quantity=float(h.get("quantity") or 0), price=price,
+            value_cents=round(float(h.get("institution_value") or 0) * 100), cost_basis_cents=_cents(h.get("cost_basis")),
+        ))
+        prices[h["security_id"]] = price
+    for sid, price in prices.items():
+        row = db.exec(select(InvPrice).where(InvPrice.security_id == sid, InvPrice.day == today)).first() or InvPrice(security_id=sid, day=today)
+        row.price = price
+        db.add(row)
+    db.commit()
+
+    # Transactions: the last two years, in pages of 500.
+    start = (today - timedelta(days=HISTORY_DAYS)).isoformat()
+    offset, total = 0, 1
+    while offset < total:
+        page = await plaid.call(client_id, secret, "/investments/transactions/get", {
+            "access_token": link.access_token, "start_date": start, "end_date": today.isoformat(), "options": {"count": 500, "offset": offset},
+        })
+        total = page.get("total_investment_transactions", 0)
+        txns = page.get("investment_transactions", [])
+        for s in page.get("securities", []):
+            if not db.get(InvSecurity, s["security_id"]):
+                db.add(InvSecurity(id=s["security_id"], ticker=s.get("ticker_symbol") or "", name=s.get("name") or "", type=s.get("type") or "other",
+                                   is_cash=bool(s.get("is_cash_equivalent"))))
+        for t in txns:
+            row = db.get(InvTxn, t["investment_transaction_id"]) or InvTxn(id=t["investment_transaction_id"], account_id=t["account_id"], date=date.fromisoformat(t["date"]))
+            row.account_id, row.security_id = t["account_id"], t.get("security_id") or ""
+            row.date = date.fromisoformat(t["date"])
+            row.name = t.get("name") or ""
+            row.type, row.subtype = t.get("type") or "", t.get("subtype") or ""
+            row.quantity, row.price = float(t.get("quantity") or 0), float(t.get("price") or 0)
+            row.amount_cents, row.fees_cents = round(float(t.get("amount") or 0) * 100), round(float(t.get("fees") or 0) * 100)
+            db.add(row)
+        db.commit()
+        if not txns:
+            break
+        offset += len(txns)
+
+    link.last_sync_at, link.error = utcnow(), ""
+    db.add(link)
+    db.commit()
+
+
+def take_snapshot(db: Session) -> None:
+    """Record today's value per account (and your own assets) for the value-over-time chart."""
+    today = date.today()
+    by_acct: dict[str, list[int]] = defaultdict(lambda: [0, 0])
+    for h in db.exec(select(InvHolding)).all():
+        by_acct[h.account_id][0] += h.value_cents
+        by_acct[h.account_id][1] += h.cost_basis_cents or h.value_cents
+    for a in db.exec(select(InvAsset)).all():
+        by_acct["manual"][0] += a.value_cents
+        by_acct["manual"][1] += a.invested_cents
+    for acct, (value, invested) in by_acct.items():
+        row = db.exec(select(InvSnapshot).where(InvSnapshot.account_id == acct, InvSnapshot.day == today)).first() or InvSnapshot(account_id=acct, day=today)
+        row.value_cents, row.invested_cents = value, invested
+        db.add(row)
+    db.commit()
+
+
+async def sync_all() -> None:
+    if _lock.locked():
+        return
+    async with _lock:
+        state["syncing"] = True
+        try:
+            with Session(engine) as db:
+                client_id, secret = plaid.keys(db)
+                errors = []
+                if client_id and secret:
+                    for link in db.exec(select(InvLink)).all():
+                        try:
+                            await _sync_link(db, link, client_id, secret)
+                        except plaid.PlaidError as e:
+                            link.error = FRIENDLY.get(e.code, str(e))
+                            db.add(link)
+                            db.commit()
+                            errors.append(link.error)
+                take_snapshot(db)
+                state["last_error"] = errors[0] if errors else ""
+        except Exception as e:
+            log.exception("investments sync failed")
+            state["last_error"] = f"Investment sync failed ({type(e).__name__}). Conviction will try again."
+        finally:
+            state["syncing"] = False
+            state["last_sync_at"] = datetime.now(timezone.utc).isoformat()
+
+
+async def watcher() -> None:
+    await asyncio.sleep(40)
+    while True:
+        try:
+            await sync_all()
+        except Exception:
+            log.exception("investments watcher")
+        await asyncio.sleep(SYNC_EVERY_HOURS * 3600)
+
+
+# ---------- the numbers ----------
+
+DIVIDEND_SUBTYPES = {"dividend", "qualified dividend", "non-qualified dividend", "long-term capital gain", "short-term capital gain", "return of capital"}
+INTEREST_SUBTYPES = {"interest", "interest receivable"}
+KIND_LABEL = {"equity": "Stocks", "etf": "ETFs", "mutual fund": "Funds", "cryptocurrency": "Crypto", "cash": "Cash",
+              "fixed income": "Bonds", "derivative": "Options", "other": "Other", "loan": "Other"}
+
+
+def settings(db: Session) -> dict:
+    raw = get_setting(db, "conviction_settings")
+    base = {"tax_pct": 0.0, "goal_kind": "value", "goal_value_cents": 0, "goal_income_cents": 0, "monthly_topup_cents": 0, "div_growth_pct": 5.0, "price_growth_pct": 5.0, "reinvest": True}
+    try:
+        base.update(json.loads(raw) if raw else {})
+    except ValueError:
+        pass
+    return base
+
+
+def save_settings(db: Session, values: dict) -> dict:
+    s = settings(db)
+    s.update({k: v for k, v in values.items() if k in s and v is not None})
+    set_setting(db, "conviction_settings", json.dumps(s))
+    return s
+
+
+def is_income(t: InvTxn) -> bool:
+    return t.subtype in DIVIDEND_SUBTYPES or t.subtype in INTEREST_SUBTYPES or (t.type == "cash" and "dividend" in t.subtype)
+
+
+def _xirr(flows: list[tuple[date, float]]) -> float | None:
+    """Money-weighted yearly return. Negative = money in, positive = money out (incl. today's value)."""
+    if len(flows) < 2 or not any(v < 0 for _, v in flows) or not any(v > 0 for _, v in flows):
+        return None
+    d0 = min(d for d, _ in flows)
+    yrs = [((d - d0).days / 365.0, v) for d, v in flows]
+    if max(t for t, _ in yrs) < 0.08:  # under a month: a yearly number would mislead
+        return None
+
+    def npv(r: float) -> float:
+        return sum(v / (1 + r) ** t for t, v in yrs)
+
+    lo, hi = -0.99, 10.0
+    if npv(lo) * npv(hi) > 0:
+        return None
+    for _ in range(200):
+        mid = (lo + hi) / 2
+        if npv(lo) * npv(mid) <= 0:
+            hi = mid
+        else:
+            lo = mid
+    return round((lo + hi) / 2 * 100, 2)
+
+
+class Book:
+    """Everything the screens need, worked out once per request for the chosen account(s)."""
+
+    def __init__(self, db: Session, account: str = ""):
+        self.db = db
+        self.settings = settings(db)
+        accts = [a for a in db.exec(select(InvAccount)).all() if not a.hidden]
+        if account and account != "manual":
+            accts = [a for a in accts if a.id == account]
+        self.accounts = accts
+        ids = {a.id for a in accts}
+        self.include_manual = account in ("", "manual")
+        self.secs = {s.id: s for s in db.exec(select(InvSecurity)).all()}
+        self.holdings = [] if account == "manual" else [h for h in db.exec(select(InvHolding)).all() if h.account_id in ids]
+        self.txns = [] if account == "manual" else sorted((t for t in db.exec(select(InvTxn)).all() if t.account_id in ids), key=lambda t: t.date)
+        self.assets = db.exec(select(InvAsset)).all() if self.include_manual else []
+        self.today = date.today()
+
+    # --- positions: one row per security across the chosen accounts
+    def positions(self) -> list[dict]:
+        pos: dict[str, dict] = {}
+        for h in self.holdings:
+            s = self.secs.get(h.security_id)
+            p = pos.setdefault(h.security_id, {"id": h.security_id, "ticker": (s.ticker if s else "") or "", "name": s.name if s else "",
+                                                "kind": KIND_LABEL.get(s.type if s else "other", "Other"), "is_cash": bool(s and s.is_cash),
+                                                "quantity": 0.0, "value_cents": 0, "cost_cents": 0, "has_cost": True, "accounts": set()})
+            p["quantity"] += h.quantity
+            p["value_cents"] += h.value_cents
+            if h.cost_basis_cents is None:
+                p["has_cost"] = False
+            p["cost_cents"] += h.cost_basis_cents if h.cost_basis_cents is not None else h.value_cents
+            p["accounts"].add(h.account_id)
+        names = {a.id: a.name for a in self.accounts}
+        total = sum(p["value_cents"] for p in pos.values()) + sum(a.value_cents for a in self.assets)
+        income = self.income_by_security()
+        fwd = self.forward_income()
+        day = self.day_change()
+        out = []
+        for p in pos.values():
+            q = p["quantity"]
+            gain = p["value_cents"] - p["cost_cents"]
+            annual = fwd.get(p["id"], {}).get("annual_cents", 0)
+            d = day.get(p["id"])
+            out.append({
+                **p, "accounts": sorted(names.get(a, a) for a in p["accounts"]),
+                "price": round(p["value_cents"] / 100 / q, 4) if q else 0,
+                "avg_cost": round(p["cost_cents"] / 100 / q, 4) if q and p["has_cost"] else None,
+                "weight_pct": round(p["value_cents"] / total * 100, 2) if total else 0,
+                "gain_cents": gain if p["has_cost"] else None,
+                "gain_pct": round(gain / p["cost_cents"] * 100, 2) if p["has_cost"] and p["cost_cents"] else None,
+                "dividends_cents": income.get(p["id"], 0),
+                "annual_income_cents": annual,
+                "yield_pct": round(annual / p["value_cents"] * 100, 2) if p["value_cents"] and annual else 0,
+                "yield_on_cost_pct": round(annual / p["cost_cents"] * 100, 2) if p["cost_cents"] and annual else 0,
+                "frequency": fwd.get(p["id"], {}).get("frequency", ""),
+                "day_change_pct": d["pct"] if d else None, "day_change_cents": round(p["value_cents"] * d["pct"] / (100 + d["pct"])) if d else None,
+            })
+        for a in self.assets:
+            out.append({"id": f"asset:{a.id}", "ticker": "", "name": a.name, "kind": "Own assets", "is_cash": False, "quantity": 1,
+                        "value_cents": a.value_cents, "cost_cents": a.invested_cents, "has_cost": True, "accounts": ["Your own"],
+                        "price": a.value_cents / 100, "avg_cost": a.invested_cents / 100,
+                        "weight_pct": round(a.value_cents / total * 100, 2) if total else 0,
+                        "gain_cents": a.value_cents - a.invested_cents,
+                        "gain_pct": round((a.value_cents - a.invested_cents) / a.invested_cents * 100, 2) if a.invested_cents else None,
+                        "dividends_cents": 0, "annual_income_cents": a.annual_income_cents,
+                        "yield_pct": round(a.annual_income_cents / a.value_cents * 100, 2) if a.value_cents else 0,
+                        "yield_on_cost_pct": round(a.annual_income_cents / a.invested_cents * 100, 2) if a.invested_cents else 0,
+                        "frequency": "", "day_change_pct": None, "day_change_cents": None})
+        return sorted(out, key=lambda p: -p["value_cents"])
+
+    # --- income received
+    def incomes(self) -> list[InvTxn]:
+        return [t for t in self.txns if is_income(t) and t.amount_cents < 0]
+
+    def income_by_security(self) -> dict[str, int]:
+        out: dict[str, int] = defaultdict(int)
+        for t in self.incomes():
+            out[t.security_id] += -t.amount_cents
+        return out
+
+    def qty_on(self, security_id: str, d: date) -> float:
+        """Shares held at the end of day d: today's count, minus later buys, plus later sells."""
+        now = sum(h.quantity for h in self.holdings if h.security_id == security_id)
+        later = sum(t.quantity for t in self.txns if t.security_id == security_id and t.date > d and t.type in ("buy", "sell", "transfer"))
+        return now - later
+
+    def forward_income(self) -> dict[str, dict]:
+        """Next 12 months per security: last year's payments per share × shares held now."""
+        year_ago = self.today - timedelta(days=365)
+        by_sec: dict[str, list[InvTxn]] = defaultdict(list)
+        for t in self.incomes():
+            if t.date > year_ago and t.security_id:
+                by_sec[t.security_id].append(t)
+        out = {}
+        for sid, pays in by_sec.items():
+            now = sum(h.quantity for h in self.holdings if h.security_id == sid)
+            if now <= 0:
+                continue
+            per_share = []
+            for t in pays:
+                q = self.qty_on(sid, t.date)
+                if q > 0:
+                    per_share.append((t, -t.amount_cents / q))
+            if not per_share:
+                continue
+            n = len(per_share)
+            freq = "Monthly" if n >= 10 else "Quarterly" if n >= 3 else "Twice a year" if n == 2 else "Yearly"
+            out[sid] = {"annual_cents": round(sum(ps for _, ps in per_share) * now), "frequency": freq,
+                        "payments": [(t.date, round(ps * now)) for t, ps in per_share]}
+        return out
+
+    def calendar(self) -> list[dict]:
+        """Estimated payments for the next 12 months: each payment of the last year, a year on."""
+        tax = 1 - self.settings["tax_pct"] / 100
+        out = []
+        for sid, f in self.forward_income().items():
+            s = self.secs.get(sid)
+            for d, cents in f["payments"]:
+                nd = d + timedelta(days=365)
+                while nd <= self.today:
+                    nd += timedelta(days=365)
+                out.append({"date": nd.isoformat(), "security_id": sid, "ticker": s.ticker if s else "", "name": s.name if s else "",
+                            "cents": round(cents * tax), "status": "Estimated"})
+        for a in self.assets:
+            if a.annual_income_cents:
+                for m in range(1, 13):
+                    nd = (self.today.replace(day=1) + timedelta(days=32 * m)).replace(day=1)
+                    out.append({"date": nd.isoformat(), "security_id": f"asset:{a.id}", "ticker": "", "name": a.name,
+                                "cents": round(a.annual_income_cents / 12 * tax), "status": "Estimated"})
+        return sorted(out, key=lambda x: x["date"])
+
+    def day_change(self) -> dict[str, dict]:
+        """Change since the previous day Conviction saw a price."""
+        ids = {h.security_id for h in self.holdings}
+        rows = self.db.exec(select(InvPrice).where(InvPrice.security_id.in_(ids)).order_by(InvPrice.day.desc())).all() if ids else []
+        seen: dict[str, list[InvPrice]] = defaultdict(list)
+        for r in rows:
+            if len(seen[r.security_id]) < 2:
+                seen[r.security_id].append(r)
+        out = {}
+        for sid, (last, *rest) in ((k, v) for k, v in seen.items()):
+            if rest and rest[0].price:
+                out[sid] = {"pct": round((last.price - rest[0].price) / rest[0].price * 100, 2), "since": rest[0].day.isoformat()}
+        return out
+
+    # --- totals for the dashboard
+    def totals(self) -> dict:
+        pos = self.positions()
+        value = sum(p["value_cents"] for p in pos)
+        invested = sum(p["cost_cents"] for p in pos)
+        cash = sum(p["value_cents"] for p in pos if p["is_cash"])
+        income = self.incomes()
+        dividends = sum(-t.amount_cents for t in income)
+        fees = sum(t.fees_cents for t in self.txns) + sum(t.amount_cents for t in self.txns if t.type == "fee" and t.amount_cents > 0)
+        unrealized = value - invested
+        annual = sum(p["annual_income_cents"] for p in pos)
+        tax = 1 - self.settings["tax_pct"] / 100
+        since = self.txns[0].date.isoformat() if self.txns else None
+        return {
+            "value_cents": value, "invested_cents": invested, "cash_cents": cash,
+            "unrealized_cents": unrealized, "unrealized_pct": round(unrealized / invested * 100, 2) if invested else None,
+            "dividends_cents": dividends, "fees_cents": fees,
+            "profit_cents": unrealized + dividends - fees,
+            "profit_pct": round((unrealized + dividends - fees) / invested * 100, 2) if invested else None,
+            "irr_pct": self.irr(value), "since": since,
+            "annual_income_cents": round(annual * tax),
+            "monthly_income_cents": round(annual * tax / 12),
+            "yield_pct": round(annual * tax / (value - cash) * 100, 2) if value - cash > 0 and annual else 0,
+            "day_change_cents": sum(p["day_change_cents"] or 0 for p in pos),
+        }
+
+    def irr(self, value_cents: int) -> float | None:
+        """Buys are money in, sells and income are money out, today's value is money out.
+        Holdings bought before Plaid's history count as bought on the first day of that history."""
+        if not self.txns or not value_cents:
+            return None
+        start = self.txns[0].date
+        flows: list[tuple[date, float]] = []
+        explained: dict[str, int] = defaultdict(int)
+        for t in self.txns:
+            if t.type == "buy":
+                flows.append((t.date, -t.amount_cents / 100))
+                explained[t.security_id] += t.amount_cents
+            elif t.type == "sell":
+                flows.append((t.date, -t.amount_cents / 100))
+                explained[t.security_id] += t.amount_cents
+            elif is_income(t):
+                flows.append((t.date, -t.amount_cents / 100))
+        opening = 0
+        cost: dict[str, int] = defaultdict(int)
+        for h in self.holdings:
+            cost[h.security_id] += h.cost_basis_cents if h.cost_basis_cents is not None else 0
+        for sid, c in cost.items():
+            s = self.secs.get(sid)
+            if s and s.is_cash:
+                continue
+            opening += max(0, c - max(0, explained.get(sid, 0)))
+        if opening:
+            flows.append((start, -opening / 100))
+        cash_value = sum(h.value_cents for h in self.holdings if (s := self.secs.get(h.security_id)) and s.is_cash)
+        flows.append((self.today, (value_cents - cash_value - sum(a.value_cents for a in self.assets)) / 100))
+        return _xirr(flows)
+
+    def income_months(self, months: int = 24) -> list[dict]:
+        first = (self.today.replace(day=1) - timedelta(days=31 * (months - 1))).replace(day=1)
+        out: dict[str, int] = {}
+        d = first
+        while d <= self.today:
+            out[d.strftime("%Y-%m")] = 0
+            d = (d + timedelta(days=32)).replace(day=1)
+        for t in self.incomes():
+            k = t.date.strftime("%Y-%m")
+            if k in out:
+                out[k] += -t.amount_cents
+        return [{"month": k, "cents": v} for k, v in out.items()]
+
+    def income_years(self) -> list[dict]:
+        out: dict[int, int] = defaultdict(int)
+        for t in self.incomes():
+            out[t.date.year] += -t.amount_cents
+        return [{"year": y, "cents": out[y]} for y in sorted(out)]
+
+    def future_months(self) -> list[dict]:
+        """This month through the month of the last estimated payment (12 or 13 columns), so the bars add up to the year."""
+        cal = self.calendar()
+        out: dict[str, int] = {}
+        d = self.today.replace(day=1)
+        last = max([c["date"][:7] for c in cal] + [(self.today.replace(day=1) + timedelta(days=31 * 11)).strftime("%Y-%m")])
+        while d.strftime("%Y-%m") <= last:
+            out[d.strftime("%Y-%m")] = 0
+            d = (d + timedelta(days=32)).replace(day=1)
+        for c in cal:
+            out[c["date"][:7]] = out.get(c["date"][:7], 0) + c["cents"]
+        return [{"month": k, "cents": v} for k, v in out.items()]
+
+    def history(self) -> list[dict]:
+        ids = {a.id for a in self.accounts} | ({"manual"} if self.include_manual else set())
+        by_day: dict[date, list[int]] = defaultdict(lambda: [0, 0])
+        for s in self.db.exec(select(InvSnapshot)).all():
+            if s.account_id in ids:
+                by_day[s.day][0] += s.value_cents
+                by_day[s.day][1] += s.invested_cents
+        return [{"day": d.isoformat(), "value_cents": v, "invested_cents": i} for d, (v, i) in sorted(by_day.items())]
+
+    def composition(self) -> dict:
+        pos = self.positions()
+        by_kind: dict[str, int] = defaultdict(int)
+        by_acct: dict[str, int] = defaultdict(int)
+        for p in pos:
+            by_kind[p["kind"]] += p["value_cents"]
+            for a in p["accounts"]:
+                by_acct[a] += round(p["value_cents"] / len(p["accounts"]))
+        cats = {c.id: c.name for c in self.db.exec(select(InvCategory)).all()}
+        targets = {t.security_id: t for t in self.db.exec(select(InvTarget)).all()}
+        by_cat: dict[str, int] = defaultdict(int)
+        for p in pos:
+            t = targets.get(p["id"])
+            by_cat[cats.get(t.category_id, "No category") if t and t.category_id else "No category"] += p["value_cents"]
+        rows = lambda d: sorted(({"label": k, "cents": v} for k, v in d.items() if v), key=lambda r: -r["cents"])  # noqa: E731
+        return {"holdings": [{"label": p["ticker"] or p["name"], "cents": p["value_cents"]} for p in pos if p["value_cents"]],
+                "kinds": rows(by_kind), "accounts": rows(by_acct), "categories": rows(by_cat)}
+
+    def goal(self) -> dict:
+        """When the portfolio (or its yearly income) reaches your goal, if you keep topping up.
+        Same growth every year: a plan, not a prediction."""
+        s = self.settings
+        t = self.totals()
+        kind = s.get("goal_kind") or "value"
+        goal = int((s["goal_income_cents"] if kind == "income" else s["goal_value_cents"]) or 0)
+        value, income = float(t["value_cents"]), float(t["annual_income_cents"])
+        yld = income / value if value > 0 else 0.0
+        years: list[dict] = []
+        reach = None
+        for y in range(0, 31):
+            years.append({"year": self.today.year + y, "income_cents": round(income), "value_cents": round(value)})
+            now = income if kind == "income" else value
+            if goal and reach is None and now >= goal:
+                reach = self.today.year + y
+            value = value * (1 + s["price_growth_pct"] / 100) + s["monthly_topup_cents"] * 12 + (income if s["reinvest"] else 0)
+            yld *= (1 + s["div_growth_pct"] / 100) / (1 + s["price_growth_pct"] / 100)
+            income = value * yld
+        current = t["annual_income_cents"] if kind == "income" else t["value_cents"]
+        return {"kind": kind, "goal_cents": goal, "current_cents": current, "reach_year": reach,
+                "years": years[: max(6, (reach - self.today.year + 2) if reach else 11)],
+                "progress_pct": round(current / goal * 100, 1) if goal else None}
+
+    def rebalance(self, amount_cents: int) -> list[dict]:
+        """Split new money across what's furthest below its target."""
+        pos = [p for p in self.positions() if not p["is_cash"]]
+        cats = {c.id: c for c in self.db.exec(select(InvCategory)).all()}
+        targets = {t.security_id: t for t in self.db.exec(select(InvTarget)).all()}
+        total = sum(p["value_cents"] for p in pos) + amount_cents
+        rows = []
+        for p in pos:
+            t = targets.get(p["id"])
+            if not t:
+                continue
+            cat = cats.get(t.category_id) if t.category_id else None
+            share = (cat.target_pct / 100 * t.target_pct / 100) if cat else t.target_pct / 100
+            rows.append({"id": p["id"], "ticker": p["ticker"], "name": p["name"], "value_cents": p["value_cents"], "price": p["price"],
+                         "target_pct": round(share * 100, 2), "now_pct": round(p["value_cents"] / (total - amount_cents) * 100, 2) if total - amount_cents else 0,
+                         "target_cents": round(share * total)})
+        gaps = {r["id"]: max(0, r["target_cents"] - r["value_cents"]) for r in rows}
+        need = sum(gaps.values())
+        for r in rows:
+            buy = round(gaps[r["id"]] / need * amount_cents) if need else 0
+            r["buy_cents"] = min(buy, gaps[r["id"]]) if need > amount_cents else buy
+            r["shares"] = round(r["buy_cents"] / 100 / r["price"], 4) if r["price"] else None
+            r["after_pct"] = round((r["value_cents"] + r["buy_cents"]) / total * 100, 2) if total else 0
+        return sorted(rows, key=lambda r: -r["buy_cents"])

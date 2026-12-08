@@ -1,0 +1,120 @@
+// Conviction (investments) API: /api/conviction/*
+import { request } from '../api'
+
+export type CvSettings = {
+  tax_pct: number; goal_kind: 'value' | 'income'; goal_value_cents: number; goal_income_cents: number
+  monthly_topup_cents: number; div_growth_pct: number; price_growth_pct: number; reinvest: boolean
+}
+export type CvAccount = { id: string; item_id: string; name: string; mask: string; subtype: string; institution: string; balance_cents: number | null; hidden: boolean }
+export type CvStatus = {
+  plaid_keys: boolean; plaid_items_used: number; plaid_item_limit: number
+  links: { item_id: string; institution: string; error: string; last_sync_at: string | null }[]
+  accounts: CvAccount[]; has_assets: boolean
+  syncing: boolean; last_sync_at: string | null; last_error: string; settings: CvSettings
+}
+export type Totals = {
+  value_cents: number; invested_cents: number; cash_cents: number; unrealized_cents: number; unrealized_pct: number | null
+  dividends_cents: number; fees_cents: number; profit_cents: number; profit_pct: number | null; irr_pct: number | null; since: string | null
+  annual_income_cents: number; monthly_income_cents: number; yield_pct: number; day_change_cents: number
+}
+export type Position = {
+  id: string; ticker: string; name: string; kind: string; is_cash: boolean; quantity: number; value_cents: number; cost_cents: number
+  has_cost: boolean; accounts: string[]; price: number; avg_cost: number | null; weight_pct: number
+  gain_cents: number | null; gain_pct: number | null; dividends_cents: number; annual_income_cents: number
+  yield_pct: number; yield_on_cost_pct: number; frequency: string; day_change_pct: number | null; day_change_cents: number | null
+}
+export type Slice = { label: string; cents: number }
+export type MonthCents = { month: string; cents: number }
+export type YearCents = { year: number; cents: number }
+export type HistoryPoint = { day: string; value_cents: number; invested_cents: number }
+export type Goal = {
+  kind: 'value' | 'income'; goal_cents: number; current_cents: number; reach_year: number | null; progress_pct: number | null
+  years: { year: number; income_cents: number; value_cents: number }[]
+}
+export type Group = { name: string; target_pct: number | null; items: number; value_cents: number; cost_cents: number; gain_cents: number; gain_pct: number | null; now_pct: number }
+export type Overview = {
+  groups: Group[]; positions: Position[]; upcoming: Payment[]
+  totals: Totals; composition: { holdings: Slice[]; kinds: Slice[]; accounts: Slice[]; categories: Slice[] }
+  gainers: Position[]; losers: Position[]; income_months: MonthCents[]; income_years: YearCents[]; future_months: MonthCents[]
+  goal: Goal; history: HistoryPoint[]
+}
+export type Payment = { date: string; security_id: string; ticker: string; name: string; cents: number; status: string }
+export type Dividends = {
+  totals: Totals; payers: Position[]; received: { id: string; date: string; ticker: string; name: string; kind: string; cents: number }[]
+  income_months: MonthCents[]; income_years: YearCents[]; future_months: MonthCents[]; calendar: Payment[]; avg_growth_pct: number | null
+}
+export type CvTxn = {
+  id: string; date: string; account: string; name: string; type: string; subtype: string; ticker: string
+  quantity: number; price: number; cents: number; fees_cents: number
+}
+export type Asset = { id: number; name: string; kind: string; value_cents: number; invested_cents: number; annual_income_cents: number }
+export type AssetInput = Omit<Asset, 'id'>
+export type Category = { id: number; name: string; target_pct: number; value_cents: number; now_pct: number }
+export type TargetRow = { id: string; ticker: string; name: string; kind: string; value_cents: number; price: number; now_pct: number; category_id: number | null; target_pct: number }
+export type PlanRow = {
+  id: string; ticker: string; name: string; value_cents: number; price: number; target_pct: number; now_pct: number
+  target_cents: number; buy_cents: number; shares: number | null; after_pct: number
+}
+export type Targets = { categories: Category[]; holdings: TargetRow[]; total_cents: number; plan: PlanRow[] }
+
+const q = (account: string) => (account ? `?account=${encodeURIComponent(account)}` : '')
+
+export const cv = {
+  status: () => request<CvStatus>('GET', '/conviction/status'),
+  overview: (a: string) => request<Overview>('GET', `/conviction/overview${q(a)}`),
+  holdings: (a: string) => request<{ holdings: Position[]; totals: Totals }>('GET', `/conviction/holdings${q(a)}`),
+  dividends: (a: string) => request<Dividends>('GET', `/conviction/dividends${q(a)}`),
+  growth: (a: string) => request<{ history: HistoryPoint[]; holdings: Position[]; totals: Totals }>('GET', `/conviction/growth${q(a)}`),
+  transactions: (a: string) => request<{ transactions: CvTxn[] }>('GET', `/conviction/transactions${q(a)}`),
+  linkToken: (item_id = '') => request<{ link_token: string }>('POST', '/conviction/link-token', { item_id }),
+  exchange: (public_token: string, institution: string, reconnected_item = '') =>
+    request('POST', '/conviction/exchange', { public_token, institution, reconnected_item }),
+  sync: () => request('POST', '/conviction/sync'),
+  removeLink: (item_id: string) => request('DELETE', `/conviction/links/${item_id}`),
+  hideAccount: (id: string, hidden: boolean) => request('PATCH', `/conviction/accounts/${id}`, { hidden }),
+  saveSettings: (s: Partial<CvSettings>) => request<CvSettings>('POST', '/conviction/settings', s),
+  assets: () => request<{ assets: Asset[] }>('GET', '/conviction/assets'),
+  addAsset: (a: AssetInput) => request('POST', '/conviction/assets', a),
+  changeAsset: (id: number, a: AssetInput) => request('PUT', `/conviction/assets/${id}`, a),
+  deleteAsset: (id: number) => request('DELETE', `/conviction/assets/${id}`),
+  targets: (a: string, amount_cents = 0) => request<Targets>('GET', `/conviction/targets?account=${encodeURIComponent(a)}&amount_cents=${amount_cents}`),
+  addCategory: (name: string, target_pct: number) => request('POST', '/conviction/categories', { name, target_pct }),
+  changeCategory: (id: number, name: string, target_pct: number) => request('PUT', `/conviction/categories/${id}`, { name, target_pct }),
+  deleteCategory: (id: number) => request('DELETE', `/conviction/categories/${id}`),
+  categoriesByKind: () => request('POST', '/conviction/categories/by-kind'),
+  setTarget: (security_id: string, category_id: number | null, target_pct: number) =>
+    request('PUT', `/conviction/targets/${encodeURIComponent(security_id)}`, { category_id, target_pct }),
+}
+
+/** $1,234 without cents for big figures, with cents under $1,000. */
+export function usd(cents: number, opts: { sign?: boolean; whole?: boolean } = {}) {
+  const v = Math.abs(cents) / 100
+  const whole = opts.whole ?? v >= 1000
+  const s = v.toLocaleString(undefined, { style: 'currency', currency: 'USD', maximumFractionDigits: whole ? 0 : 2, minimumFractionDigits: whole ? 0 : 2 })
+  if (opts.sign) return cents > 0 ? `+${s}` : cents < 0 ? `−${s}` : s
+  return cents < 0 ? `−${s}` : s
+}
+
+export function compact(cents: number) {
+  return (cents / 100).toLocaleString(undefined, { style: 'currency', currency: 'USD', notation: 'compact', maximumFractionDigits: 1 })
+}
+
+export function pct(v: number | null | undefined, sign = false) {
+  if (v === null || v === undefined) return '—'
+  const s = `${Math.abs(v).toLocaleString(undefined, { maximumFractionDigits: 2 })}%`
+  if (!sign) return v < 0 ? `−${s}` : s
+  return v > 0 ? `+${s}` : v < 0 ? `−${s}` : s
+}
+
+export function tone(v: number | null | undefined) {
+  return v === null || v === undefined || v === 0 ? '' : v > 0 ? 'cv-up' : 'cv-down'
+}
+
+export function monthLabel(m: string, withYear = false) {
+  const d = new Date(m + '-15T12:00:00')
+  return d.toLocaleDateString(undefined, withYear ? { month: 'short', year: '2-digit' } : { month: 'short' })
+}
+
+export function qty(n: number) {
+  return n.toLocaleString(undefined, { maximumFractionDigits: n < 1 ? 6 : 4 })
+}

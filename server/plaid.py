@@ -147,8 +147,10 @@ FREE_ITEMS = 10  # Plaid Trial plan: 10 bank logins, ever (removing one doesn't 
 def items_used(db: Session) -> int:
     from .db import get_setting
 
+    from .conviction import InvLink
+
     stored = int(get_setting(db, "plaid_items_used") or 0)
-    return max(stored, len(db.exec(select(BankLink)).all()))
+    return max(stored, len(db.exec(select(BankLink)).all()) + len(db.exec(select(InvLink)).all()))
 
 
 def item_limit(db: Session) -> int:

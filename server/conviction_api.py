@@ -1,0 +1,387 @@
+"""Conviction routes: /api/conviction/*."""
+
+import asyncio
+from datetime import date
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
+from sqlmodel import Session, select
+
+from . import conviction as cv
+from . import plaid
+from .auth import require_login
+
+router = APIRouter(prefix="/api/conviction")
+_tasks: set[asyncio.Task] = set()
+
+
+def _background(coro) -> None:
+    t = asyncio.create_task(coro)
+    _tasks.add(t)
+    t.add_done_callback(_tasks.discard)
+
+
+def _accounts(db: Session) -> list[dict]:
+    links = {lk.item_id: lk for lk in db.exec(select(cv.InvLink)).all()}
+    out = []
+    for a in db.exec(select(cv.InvAccount)).all():
+        lk = links.get(a.item_id)
+        out.append({"id": a.id, "item_id": a.item_id, "name": a.name, "mask": a.mask, "subtype": a.subtype, "institution": lk.institution if lk else "",
+                    "balance_cents": a.balance_cents, "hidden": a.hidden})
+    return out
+
+
+@router.get("/status")
+def status(db: Session = Depends(require_login)):
+    client_id, secret = plaid.keys(db)
+    links = db.exec(select(cv.InvLink)).all()
+    return {
+        "plaid_keys": bool(client_id and secret),
+        "plaid_items_used": plaid.items_used(db), "plaid_item_limit": plaid.item_limit(db),
+        "links": [{"item_id": lk.item_id, "institution": lk.institution, "error": lk.error,
+                   "last_sync_at": lk.last_sync_at.isoformat() if lk.last_sync_at else None} for lk in links],
+        "accounts": _accounts(db),
+        "has_assets": bool(db.exec(select(cv.InvAsset)).first()),
+        "syncing": cv.state["syncing"], "last_sync_at": cv.state["last_sync_at"], "last_error": cv.state["last_error"],
+        "settings": cv.settings(db),
+    }
+
+
+@router.get("/overview")
+def overview(account: str = "", db: Session = Depends(require_login)):
+    b = cv.Book(db, account)
+    pos = b.positions()
+    movers = [p for p in pos if p["day_change_pct"] is not None]
+    movers.sort(key=lambda p: p["day_change_pct"])
+    cats = {c.id: c for c in db.exec(select(cv.InvCategory).order_by(cv.InvCategory.sort, cv.InvCategory.id)).all()}
+    tg = {t.security_id: t for t in db.exec(select(cv.InvTarget)).all()}
+    total = sum(p["value_cents"] for p in pos)
+    groups: dict = {}
+    for p in pos:
+        t = tg.get(p["id"])
+        c = cats.get(t.category_id) if t and t.category_id else None
+        key = c.id if c else ("cash" if p["is_cash"] else "none")
+        g = groups.setdefault(key, {"name": c.name if c else ("Cash" if p["is_cash"] else "No category"), "target_pct": c.target_pct if c else None,
+                                    "items": 0, "value_cents": 0, "cost_cents": 0})
+        g["items"] += 1
+        g["value_cents"] += p["value_cents"]
+        g["cost_cents"] += p["cost_cents"]
+    for g in groups.values():
+        g["gain_cents"] = g["value_cents"] - g["cost_cents"]
+        g["gain_pct"] = round(g["gain_cents"] / g["cost_cents"] * 100, 2) if g["cost_cents"] else None
+        g["now_pct"] = round(g["value_cents"] / total * 100, 2) if total else 0
+    return {
+        "groups": sorted(groups.values(), key=lambda g: -g["value_cents"]) if cats else [],
+        "positions": pos[:12], "upcoming": b.calendar()[:6],
+        "totals": b.totals(), "composition": b.composition(),
+        "gainers": [p for p in reversed(movers) if p["day_change_pct"] > 0][:5],
+        "losers": [p for p in movers if p["day_change_pct"] < 0][:5],
+        "income_months": b.income_months(24), "income_years": b.income_years(), "future_months": b.future_months(),
+        "goal": b.goal(), "history": b.history(),
+    }
+
+
+@router.get("/holdings")
+def holdings(account: str = "", db: Session = Depends(require_login)):
+    b = cv.Book(db, account)
+    return {"holdings": b.positions(), "totals": b.totals()}
+
+
+@router.get("/dividends")
+def dividends(account: str = "", db: Session = Depends(require_login)):
+    b = cv.Book(db, account)
+    pos = [p for p in b.positions() if p["annual_income_cents"]]
+    secs = b.secs
+    received = [{"id": t.id, "date": t.date.isoformat(), "ticker": (secs[t.security_id].ticker if t.security_id in secs else ""),
+                 "name": (secs[t.security_id].name if t.security_id in secs else t.name), "kind": t.subtype, "cents": -t.amount_cents}
+                for t in reversed(b.incomes())]
+    years = b.income_years()
+    growth = None
+    full = [y for y in years if y["year"] < date.today().year]
+    if len(full) >= 2 and full[0]["cents"]:
+        n = len(full) - 1
+        growth = round(((full[-1]["cents"] / full[0]["cents"]) ** (1 / n) - 1) * 100, 1)
+    return {
+        "totals": b.totals(), "payers": pos, "received": received[:300],
+        "income_months": b.income_months(24), "income_years": years, "future_months": b.future_months(),
+        "calendar": b.calendar(), "avg_growth_pct": growth,
+    }
+
+
+@router.get("/growth")
+def growth(account: str = "", db: Session = Depends(require_login)):
+    b = cv.Book(db, account)
+    return {"history": b.history(), "holdings": b.positions(), "totals": b.totals()}
+
+
+@router.get("/transactions")
+def transactions(account: str = "", db: Session = Depends(require_login)):
+    b = cv.Book(db, account)
+    names = {a.id: a.name for a in b.accounts}
+    return {"transactions": [{
+        "id": t.id, "date": t.date.isoformat(), "account": names.get(t.account_id, ""), "name": t.name, "type": t.type, "subtype": t.subtype,
+        "ticker": b.secs[t.security_id].ticker if t.security_id in b.secs else "", "quantity": t.quantity, "price": t.price,
+        "cents": -t.amount_cents, "fees_cents": t.fees_cents,
+    } for t in reversed(b.txns)]}
+
+
+# ---------- connecting ----------
+
+
+class LinkBody(BaseModel):
+    item_id: str = ""
+
+
+@router.post("/link-token")
+async def link_token(body: LinkBody, db: Session = Depends(require_login)):
+    client_id, secret = plaid.keys(db)
+    if not (client_id and secret):
+        raise HTTPException(409, "Add your Plaid keys in Savannah's Settings first (Connections).")
+    access = None
+    if body.item_id:
+        link = db.get(cv.InvLink, body.item_id)
+        access = link.access_token if link else None
+    elif plaid.items_used(db) >= plaid.item_limit(db):
+        raise HTTPException(409, f"You've used all {plaid.item_limit(db)} free Plaid connections. Adding another needs a paid Plaid plan.")
+    try:
+        return {"link_token": await cv.link_token(db, access)}
+    except plaid.PlaidError as e:
+        raise HTTPException(502, str(e))
+
+
+class ExchangeBody(BaseModel):
+    public_token: str = ""
+    institution: str = ""
+    reconnected_item: str = ""
+
+
+@router.post("/exchange")
+async def exchange(body: ExchangeBody, db: Session = Depends(require_login)):
+    if body.reconnected_item:
+        link = db.get(cv.InvLink, body.reconnected_item)
+        if link:
+            link.error = ""
+            db.add(link)
+            db.commit()
+    else:
+        try:
+            await cv.connect(body.public_token, body.institution)
+        except plaid.PlaidError as e:
+            raise HTTPException(502, str(e))
+    cv.state["syncing"] = True
+    _background(cv.sync_all())
+    return {"ok": True}
+
+
+@router.post("/sync")
+async def sync_now(db: Session = Depends(require_login)):
+    cv.state["syncing"] = True
+    _background(cv.sync_all())
+    return {"ok": True}
+
+
+@router.delete("/links/{item_id}")
+async def remove_link(item_id: str, db: Session = Depends(require_login)):
+    link = db.get(cv.InvLink, item_id)
+    if not link:
+        raise HTTPException(404, "That connection is already gone.")
+    client_id, secret = plaid.keys(db)
+    try:
+        await plaid.call(client_id, secret, "/item/remove", {"access_token": link.access_token})
+    except plaid.PlaidError:
+        pass  # forget it here even if Plaid already did
+    accts = {a.id for a in db.exec(select(cv.InvAccount).where(cv.InvAccount.item_id == item_id)).all()}
+    for model in (cv.InvHolding, cv.InvTxn, cv.InvSnapshot):
+        for row in db.exec(select(model).where(model.account_id.in_(accts))).all():
+            db.delete(row)
+    for a in db.exec(select(cv.InvAccount).where(cv.InvAccount.item_id == item_id)).all():
+        db.delete(a)
+    db.delete(link)
+    db.commit()
+    return {"ok": True}
+
+
+class AccountChange(BaseModel):
+    hidden: bool
+
+
+@router.patch("/accounts/{account_id}")
+def change_account(account_id: str, body: AccountChange, db: Session = Depends(require_login)):
+    a = db.get(cv.InvAccount, account_id)
+    if not a:
+        raise HTTPException(404, "No such account.")
+    a.hidden = body.hidden
+    db.add(a)
+    db.commit()
+    return {"ok": True}
+
+
+# ---------- settings, goal ----------
+
+
+class SettingsBody(BaseModel):
+    tax_pct: float | None = None
+    goal_kind: str | None = None
+    goal_value_cents: int | None = None
+    goal_income_cents: int | None = None
+    monthly_topup_cents: int | None = None
+    div_growth_pct: float | None = None
+    price_growth_pct: float | None = None
+    reinvest: bool | None = None
+
+
+@router.post("/settings")
+def save_settings(body: SettingsBody, db: Session = Depends(require_login)):
+    return cv.save_settings(db, body.model_dump())
+
+
+# ---------- your own assets ----------
+
+
+class AssetBody(BaseModel):
+    name: str
+    kind: str = "other"
+    value_cents: int = 0
+    invested_cents: int = 0
+    annual_income_cents: int = 0
+
+
+@router.get("/assets")
+def assets(db: Session = Depends(require_login)):
+    return {"assets": [a.model_dump(mode="json") for a in db.exec(select(cv.InvAsset)).all()]}
+
+
+@router.post("/assets")
+def add_asset(body: AssetBody, db: Session = Depends(require_login)):
+    if not body.name.strip():
+        raise HTTPException(400, "Give it a name.")
+    a = cv.InvAsset(**body.model_dump())
+    db.add(a)
+    db.commit()
+    cv.take_snapshot(db)
+    return {"ok": True}
+
+
+@router.put("/assets/{asset_id}")
+def change_asset(asset_id: int, body: AssetBody, db: Session = Depends(require_login)):
+    a = db.get(cv.InvAsset, asset_id)
+    if not a:
+        raise HTTPException(404, "No such asset.")
+    for k, v in body.model_dump().items():
+        setattr(a, k, v)
+    a.updated_at = cv.utcnow()
+    db.add(a)
+    db.commit()
+    cv.take_snapshot(db)
+    return {"ok": True}
+
+
+@router.delete("/assets/{asset_id}")
+def delete_asset(asset_id: int, db: Session = Depends(require_login)):
+    a = db.get(cv.InvAsset, asset_id)
+    if a:
+        db.delete(a)
+        db.commit()
+        cv.take_snapshot(db)
+    return {"ok": True}
+
+
+# ---------- categories, targets, rebalancing ----------
+
+
+@router.get("/targets")
+def targets(account: str = "", amount_cents: int = 0, db: Session = Depends(require_login)):
+    b = cv.Book(db, account)
+    cats = db.exec(select(cv.InvCategory).order_by(cv.InvCategory.sort, cv.InvCategory.id)).all()
+    tg = {t.security_id: t for t in db.exec(select(cv.InvTarget)).all()}
+    pos = [p for p in b.positions() if not p["is_cash"] and not p["id"].startswith("asset:")]
+    total = sum(p["value_cents"] for p in pos)
+    rows = [{**{k: p[k] for k in ("id", "ticker", "name", "kind", "value_cents", "price")},
+             "now_pct": round(p["value_cents"] / total * 100, 2) if total else 0,
+             "category_id": tg[p["id"]].category_id if p["id"] in tg else None,
+             "target_pct": tg[p["id"]].target_pct if p["id"] in tg else 0} for p in pos]
+    cat_rows = []
+    for c in cats:
+        val = sum(r["value_cents"] for r in rows if r["category_id"] == c.id)
+        cat_rows.append({"id": c.id, "name": c.name, "target_pct": c.target_pct, "value_cents": val,
+                         "now_pct": round(val / total * 100, 2) if total else 0})
+    return {"categories": cat_rows, "holdings": rows, "total_cents": total, "plan": b.rebalance(amount_cents) if amount_cents > 0 else []}
+
+
+class CategoryBody(BaseModel):
+    name: str
+    target_pct: float = 0
+
+
+@router.post("/categories")
+def add_category(body: CategoryBody, db: Session = Depends(require_login)):
+    if not body.name.strip():
+        raise HTTPException(400, "Give the category a name.")
+    db.add(cv.InvCategory(name=body.name.strip(), target_pct=body.target_pct))
+    db.commit()
+    return {"ok": True}
+
+
+@router.put("/categories/{cat_id}")
+def change_category(cat_id: int, body: CategoryBody, db: Session = Depends(require_login)):
+    c = db.get(cv.InvCategory, cat_id)
+    if not c:
+        raise HTTPException(404, "No such category.")
+    c.name, c.target_pct = body.name.strip() or c.name, body.target_pct
+    db.add(c)
+    db.commit()
+    return {"ok": True}
+
+
+@router.delete("/categories/{cat_id}")
+def delete_category(cat_id: int, db: Session = Depends(require_login)):
+    c = db.get(cv.InvCategory, cat_id)
+    if c:
+        for t in db.exec(select(cv.InvTarget).where(cv.InvTarget.category_id == cat_id)).all():
+            t.category_id = None
+            db.add(t)
+        db.delete(c)
+        db.commit()
+    return {"ok": True}
+
+
+@router.post("/categories/by-kind")
+def categories_by_kind(db: Session = Depends(require_login)):
+    """Start from what you own: one category per asset kind, targets = today's split."""
+    b = cv.Book(db)
+    pos = [p for p in b.positions() if not p["is_cash"] and not p["id"].startswith("asset:")]
+    total = sum(p["value_cents"] for p in pos)
+    if not total:
+        raise HTTPException(409, "Connect an account first: there's nothing to sort yet.")
+    for t in db.exec(select(cv.InvTarget)).all():
+        db.delete(t)
+    for c in db.exec(select(cv.InvCategory)).all():
+        db.delete(c)
+    db.commit()
+    kinds: dict[str, list[dict]] = {}
+    for p in pos:
+        kinds.setdefault(p["kind"], []).append(p)
+    for i, (kind, ps) in enumerate(sorted(kinds.items(), key=lambda kv: -sum(p["value_cents"] for p in kv[1]))):
+        val = sum(p["value_cents"] for p in ps)
+        c = cv.InvCategory(name=kind, target_pct=round(val / total * 100, 1), sort=i)
+        db.add(c)
+        db.commit()
+        db.refresh(c)
+        for p in ps:
+            db.add(cv.InvTarget(security_id=p["id"], category_id=c.id, target_pct=round(p["value_cents"] / val * 100, 1) if val else 0))
+    db.commit()
+    return {"ok": True}
+
+
+class TargetBody(BaseModel):
+    category_id: int | None = None
+    target_pct: float = 0
+
+
+@router.put("/targets/{security_id}")
+def set_target(security_id: str, body: TargetBody, db: Session = Depends(require_login)):
+    t = db.get(cv.InvTarget, security_id) or cv.InvTarget(security_id=security_id)
+    t.category_id, t.target_pct = body.category_id, body.target_pct
+    db.add(t)
+    db.commit()
+    return {"ok": True}

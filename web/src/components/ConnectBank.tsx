@@ -15,7 +15,7 @@ declare global {
 }
 
 // Plaid's own sign-in window. Savannah never sees your bank password.
-function loadPlaid(): Promise<PlaidGlobal> {
+export function loadPlaid(): Promise<PlaidGlobal> {
   if (window.Plaid) return Promise.resolve(window.Plaid)
   return new Promise((resolve, reject) => {
     const s = document.createElement('script')

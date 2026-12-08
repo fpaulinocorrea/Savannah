@@ -14,6 +14,7 @@ import Settings from './pages/Settings'
 import Reports from './pages/Reports'
 import Calendar from './pages/Calendar'
 import Apps from './pages/Apps'
+import ConvictionApp from './conviction/ConvictionApp'
 
 export default function App() {
   const [status, setStatus] = useState<Status | null>(null)
@@ -49,10 +50,19 @@ export default function App() {
   if (!status.signed_in) return <Login onDone={refresh} />
 
   return (
+    <Routes>
+      <Route path="/apps" element={<Apps name={status.name} />} />
+      <Route path="/conviction/*" element={<ConvictionApp />} />
+      <Route path="*" element={<SavannahApp name={status.name} onSignOut={refresh} />} />
+    </Routes>
+  )
+}
+
+function SavannahApp({ name, onSignOut }: { name: string; onSignOut: () => void }) {
+  return (
     <Shell>
       <Routes>
-        <Route path="/" element={<Home name={status.name} />} />
-        <Route path="/apps" element={<Apps />} />
+        <Route path="/" element={<Home name={name} />} />
         <Route path="/guests" element={<Guests />} />
         <Route path="/guests/:id" element={<Guests />} />
         <Route path="/scheduled" element={<Navigate to="/settings/properties" replace />} />
@@ -62,7 +72,7 @@ export default function App() {
         <Route path="/books/accounts" element={<Accounts />} />
         <Route path="/books/contractors" element={<Contractors />} />
         <Route path="/reports" element={<Reports />} />
-        <Route path="/settings/*" element={<Settings onSignOut={refresh} />} />
+        <Route path="/settings/*" element={<Settings onSignOut={onSignOut} />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </Shell>
