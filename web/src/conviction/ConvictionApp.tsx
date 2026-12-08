@@ -81,7 +81,7 @@ export default function ConvictionApp() {
               <span className="sr-only">Portfolio</span>
               <select value={account} onChange={(e) => { const p = new URLSearchParams(params); if (e.target.value) p.set('account', e.target.value); else p.delete('account'); setParams(p) }}>
                 <option value="">All accounts</option>
-                {accounts.map((a) => <option key={a.id} value={a.id}>{a.institution} {a.name}{a.mask ? ` (${a.mask})` : ''}</option>)}
+                {accounts.map((a) => <option key={a.id} value={a.id}>{a.institution ? `${a.institution} ` : ''}{a.name}{a.mask ? ` (${a.mask})` : ''}</option>)}
                 {status.has_assets && <option value="manual">Your own assets</option>}
               </select>
             </label>

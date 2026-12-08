@@ -107,6 +107,23 @@ export default function CvSettingsPage() {
         {status.plaid_keys && <p className="muted small">Plaid connections used: {status.plaid_item_limit ? `${status.plaid_items_used} of ${status.plaid_item_limit}` : status.plaid_items_used}, shared with Savannah’s Books. Unticked accounts stay out of every number.</p>}
       </Panel>
 
+      {status.accounts.some((a) => a.item_id === 'snowball') && (
+        <Panel title="History from Snowball Analytics">
+          <ul className="cv-accts">
+            {status.accounts.filter((a) => a.item_id === 'snowball').map((a) => (
+              <li key={a.id}>
+                <label className="cv-check">
+                  <input type="checkbox" checked={!a.hidden} onChange={(e) => cv.hideAccount(a.id, !e.target.checked).then(refresh)} />
+                  {a.name} <span className="muted small">{a.subtype}</span>
+                </label>
+                <span className="cv-num">{a.balance_cents ? usd(a.balance_cents) : ''}</span>
+              </li>
+            ))}
+          </ul>
+          <p className="muted small">Imported once from Snowball’s exports, with nothing Plaid already has counted twice. The Merrill Edge → Schwab move is a transfer, not a sale: cost basis and holding periods carry over. Coin prices come from Coinbase’s public price feed at each sync; once Coinbase is connected through Plaid, the imported Coinbase account steps aside.</p>
+        </Panel>
+      )}
+
       <Panel title="Dividend tax">
         <form className="cv-inline-add" onSubmit={async (e) => {
           e.preventDefault()

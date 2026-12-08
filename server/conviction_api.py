@@ -26,7 +26,7 @@ def _accounts(db: Session) -> list[dict]:
     out = []
     for a in db.exec(select(cv.InvAccount)).all():
         lk = links.get(a.item_id)
-        out.append({"id": a.id, "item_id": a.item_id, "name": a.name, "mask": a.mask, "subtype": a.subtype, "institution": lk.institution if lk else "",
+        out.append({"id": a.id, "item_id": a.item_id, "name": a.name, "mask": a.mask, "subtype": a.subtype, "institution": lk.institution if lk else a.institution,
                     "balance_cents": a.balance_cents, "hidden": a.hidden})
     return out
 

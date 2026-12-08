@@ -56,6 +56,7 @@ class InvAccount(SQLModel, table=True):
     balance_cents: int | None = None
     cash_cents: int | None = None
     hidden: bool = False
+    institution: str = ""  # for accounts with no Plaid sign-in behind them (imported from Snowball)
 
 
 class InvSecurity(SQLModel, table=True):
@@ -279,6 +280,12 @@ async def sync_all() -> None:
                             db.add(link)
                             db.commit()
                             errors.append(link.error)
+                try:  # coins imported from Snowball: today's price (until Coinbase connects through Plaid)
+                    from . import conviction_snowball
+
+                    await conviction_snowball.crypto_prices(db)
+                except Exception:
+                    log.exception("crypto prices")
                 take_snapshot(db)
                 state["last_error"] = errors[0] if errors else ""
         except Exception as e:
