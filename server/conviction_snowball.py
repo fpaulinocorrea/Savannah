@@ -26,6 +26,7 @@ from __future__ import annotations
 import csv
 import hashlib
 import logging
+import re
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import date, timedelta
@@ -49,6 +50,7 @@ ACCOUNTS = {
 ACAT_DAY = date(2026, 3, 11)
 SCHWAB_FIRST_DAY = date(2026, 2, 19)  # first trade placed at Schwab
 MERRILL_MARKS = ("MERRILL", "PAY DATE", "CLIENT ENTERED", "DIVIDEND_REINVESTMENT", "ACTUAL PRICES", "SALE PRICE")
+INTERNAL = "internal transfer"  # between your own Coinbase and cold wallet: coins move with their cost
 NOISE = ("Automatically generated transaction to adjust", "Reimbursement from deferred transactions", "Zero Out Negative Cash")
 
 # Securities Plaid doesn't know (sold before Plaid's history, or crypto). Snowball symbol -> (ticker, name, kind)
@@ -322,20 +324,38 @@ class Importer:
     # ---------- crypto: Coinbase and the cold wallet, until Coinbase connects through Plaid
 
     def crypto(self) -> None:
+        """Every coin bought counts once, at what was paid. Coins moved between Coinbase and the cold
+        wallet are internal transfers: they carry the cost they were bought at, never that day's price."""
         cb = _read(self.folder / "coinbase.csv") if (self.folder / "coinbase.csv").exists() else []
         wallet = _read(self.folder / "btc.csv") if (self.folder / "btc.csv").exists() else []
-        cb_buys = {(r.day, r.symbol, round(r.qty, 8), round(r.price, 2)) for r in cb if r.event == "BUY"}
+        # Snowball's wallet portfolio repeats the Coinbase buys (same day and amount, sometimes another
+        # price): those are coins bought at Coinbase and kept in the wallet.
+        bought: dict[tuple, list[Row]] = defaultdict(list)
         for r in cb:
+            if r.event == "BUY" and not r.note.startswith("Automatically generated"):
+                bought[(r.day, r.symbol, round(r.qty, 8))].append(r)
+        wallet_sends = [(r.day, r.symbol, r.qty) for r in wallet if r.event == "SELL"]
+        reported: dict[str, float] = {}  # what Coinbase said each coin's balance was when Snowball last synced
+        for r in cb:
+            sid = self.sec(r.symbol) if r.symbol != "USD" else ""
             if r.event in ("BUY", "SELL") and r.note.startswith("Automatically generated transaction to adjust"):
-                # Coinbase's balance on the day Snowball connected (and the coins it had sent to the wallet).
-                sid = self.sec(r.symbol)
-                self.add(r, COINBASE, "transfer", "transfer", security=sid, qty=r.qty, price=r.price,
-                         name=f"Balance when Snowball connected ({r.qty:+g} {self.secs[sid].ticker})" if r.qty > 0 else
-                         f"Sent to the cold wallet ({r.qty:g} {self.secs[sid].ticker}, Snowball balance fix)")
+                m = re.search(r"reported by broker \(([-\d.eE]+) shares\)", r.note)
+                if m:
+                    reported[r.symbol] = float(m[1])
+                if r.qty > 0:  # coins already there when Snowball connected, at Snowball's price that day
+                    self.add(r, COINBASE, "transfer", "transfer", security=sid, qty=r.qty, price=r.price,
+                             name=f"Balance when Snowball connected ({r.qty:g} {self.secs[sid].ticker})")
+                else:  # Snowball's guess at coins in the wallet: the wallet's own rows say it properly
+                    self.rep.skipped["coinbase: Snowball balance fix (wallet moves replace it)"] += 1
             elif r.event == "BUY" and r.note.startswith(("Receive", "Received")):
-                self.add(r, COINBASE, "transfer", "transfer", security=self.sec(r.symbol), qty=r.qty, price=r.price)
+                from_wallet = any(d == r.day and sym == r.symbol and abs(q - r.qty) < 0.0001 for d, sym, q in wallet_sends)
+                if from_wallet:
+                    self.add(r, COINBASE, "transfer", INTERNAL, security=sid, qty=r.qty, name="From the cold wallet (cost carried over)")
+                else:  # from outside: no purchase on record, so that day's price stands in for the cost
+                    self.add(r, COINBASE, "transfer", "transfer", security=sid, qty=r.qty, price=r.price,
+                             name=f"{r.note} (cost taken as that day's price)")
             elif r.event == "SELL" and r.note.startswith(("Send", "Withdraw")):
-                self.add(r, COINBASE, "transfer", "transfer", security=self.sec(r.symbol), qty=-r.qty, price=r.price, fee_cents=round(r.fee * 100))
+                self.add(r, COINBASE, "transfer", "transfer", security=sid, qty=-r.qty, price=r.price, fee_cents=round(r.fee * 100))
             elif r.event in ("BUY", "SELL"):
                 self.trade(r, COINBASE)
             elif r.event == "CASH_GAIN":
@@ -350,16 +370,31 @@ class Importer:
                 self.rep.skipped[f"coinbase: {r.event}"] += 1
         for r in wallet:
             sid = self.sec(r.symbol)
-            if r.event == "BUY" and (r.day, r.symbol, round(r.qty, 8), round(r.price, 2)) in cb_buys:
-                self.add(r, WALLET, "transfer", "transfer", security=sid, qty=r.qty, price=r.price,
-                         name=f"From Coinbase (bought there {r.day:%b %-d, %Y}; counted once)")
-                self.rep.skipped["wallet: Coinbase buy listed twice -> transfer"] += 1
+            twin = bought.get((r.day, r.symbol, round(r.qty, 8)))
+            if r.event == "BUY" and twin:
+                twin.pop()
+                self.add(r, COINBASE, "transfer", INTERNAL, security=sid, qty=-r.qty, name="To the cold wallet", suffix=":out")
+                self.add(r, WALLET, "transfer", INTERNAL, security=sid, qty=r.qty, name=f"From Coinbase (bought there {r.day:%b %-d, %Y}; counted once)")
+                self.rep.skipped["wallet: Coinbase buy listed twice -> move to wallet"] += 1
             elif r.event == "SELL":
-                self.add(r, WALLET, "transfer", "transfer", security=sid, qty=-r.qty, price=r.price, name=r.note or "Sent to Coinbase")
+                self.add(r, WALLET, "transfer", INTERNAL, security=sid, qty=-r.qty, name="To Coinbase (cost carried over)")
             elif r.event == "BUY":
-                self.trade(r, WALLET)
+                self.add(r, WALLET, "transfer", "transfer", security=sid, qty=r.qty,
+                         name=f"Not in Coinbase's history, no known cost ({r.note[:60]})")
+                self.rep.problems.append(f"Cold wallet {r.day}: {r.qty:g} {self.secs[sid].ticker} with no purchase on record (counted at no cost)")
             else:
                 self.rep.skipped[f"wallet: {r.event}"] += 1
+        # Whatever still differs from the balance Coinbase reports isn't explained by the history.
+        last = max((r.day for r in cb), default=date.today())
+        for sym, want in reported.items():
+            sid = self.sec(sym)
+            have = sum(t.quantity for t in self.out if t.account_id == COINBASE and t.security_id == sid and t.type in ("buy", "sell", "transfer"))
+            gap = round(want - have, 8)
+            if abs(gap) > 1e-8:
+                r = Row("coinbase", "GAP", last, sym, 0, gap, 0, "", ("gap", sym), 0)
+                self.add(r, COINBASE, "transfer", "transfer", security=sid, qty=gap,
+                         name="Difference to the balance Coinbase reports, not explained by the history (no known cost)")
+                self.rep.problems.append(f"Coinbase {self.secs[sid].ticker}: {gap:+g} to match Coinbase's balance, no purchase on record (counted at no cost)")
 
     # ---------- run
 
@@ -402,25 +437,36 @@ def run(db: Session, folder: Path = FOLDER, write: bool = False) -> dict:
 
 
 def _positions(db: Session) -> dict[tuple[str, str], list[float]]:
-    """Shares and cost per (account, security) from the imported crypto rows, average cost."""
+    """Coins and cost per (account, security), average cost. An internal transfer takes its cost out of
+    one account and hands exactly that cost to the other, so moving coins never changes what they cost."""
     pos: dict[tuple[str, str], list[float]] = defaultdict(lambda: [0.0, 0.0])
-    txns = db.exec(select(InvTxn).where(InvTxn.account_id.in_([COINBASE, WALLET]))).all()
-    for t in sorted(txns, key=lambda t: (t.date, t.quantity < 0)):
-        if t.type not in ("buy", "sell", "transfer") or not t.security_id:
-            continue
-        p = pos[(t.account_id, t.security_id)]
+    moving: dict[str, list[float]] = defaultdict(lambda: [0.0, 0.0])  # coins (and their cost) between accounts
+    txns = [t for t in db.exec(select(InvTxn).where(InvTxn.account_id.in_([COINBASE, WALLET]))).all()
+            if t.type in ("buy", "sell", "transfer") and t.security_id and t.quantity]
+    rank = lambda t: 1 if t.quantity < 0 else (2 if t.subtype == INTERNAL else 0)  # noqa: E731  buys, then outs, then arrivals
+    for t in sorted(txns, key=lambda t: (t.date, rank(t))):
+        p, m = pos[(t.account_id, t.security_id)], moving[t.security_id]
         if t.quantity > 0:
-            cost = t.amount_cents if t.type == "buy" else t.quantity * t.price * 100
-            # If the balance was below zero (a Snowball balance fix dated before the buys behind it),
-            # the first part of this only fills that hole: just the rest adds shares with a cost.
+            if t.subtype == INTERNAL:
+                share = 1.0 if m[0] <= 0 or t.quantity >= m[0] - 0.0001 else t.quantity / m[0]
+                cost = m[1] * share
+                m[0], m[1] = (0.0, 0.0) if share == 1.0 else (m[0] - t.quantity, m[1] - cost)
+            else:
+                cost = t.amount_cents if t.type == "buy" else t.quantity * t.price * 100
+            # Coins that only make up for a shortfall (the balance went below zero because Snowball's history
+            # misses where some coins came from) don't add cost to what's still held.
             kept = min(t.quantity, max(0.0, p[0] + t.quantity))
             p[0] += t.quantity
             p[1] += cost * kept / t.quantity
-        elif t.quantity < 0:
+        else:
             take = -t.quantity
-            avg = p[1] / p[0] if p[0] > 0 else t.price * 100
+            avg = p[1] / p[0] if p[0] > 1e-12 else 0.0
+            gone = avg * min(take, max(p[0], 0.0))
             p[0] -= take
-            p[1] = max(0.0, p[1] - avg * take) if p[0] > 1e-9 else 0.0
+            p[1] = p[1] - gone if p[0] > 1e-9 else 0.0
+            if t.subtype == INTERNAL:
+                m[0] += take
+                m[1] += gone
     return pos
 
 
