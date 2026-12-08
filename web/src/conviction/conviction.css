@@ -351,3 +351,32 @@ html, body { overflow-x: clip; }
 .cv-price-line.is-daily { stroke: var(--viz-6); stroke-width: 1.75; }
 .cv-dot-day { fill: var(--viz-6); stroke: var(--surface); stroke-width: 2; }
 .cv-trade-change { display: flex; gap: 12px; align-items: baseline; font-size: 14px; font-variant-numeric: tabular-nums; }
+.cv-quote { display: flex; gap: 16px; align-items: baseline; flex-wrap: wrap; font-variant-numeric: tabular-nums; }
+.cv-quote > b { font-size: 28px; font-weight: 600; }
+.cv-pos-list { display: grid; gap: 16px; }
+.cv-pos-card h3 { font-size: 15px; margin: 0 0 8px; }
+.cv-pos-card + .cv-pos-card { border-top: 1px solid var(--line); padding-top: 16px; }
+.cv-pos-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px 32px; }
+.cv-pos-cols dl { margin: 0; display: grid; gap: 6px; align-content: start; }
+.cv-pos-row { display: flex; justify-content: space-between; gap: 12px; font-size: 14px; }
+.cv-pos-row dt { color: var(--stone); }
+.cv-pos-row dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; }
+.cv-pos-row dd small { color: inherit; opacity: .85; }
+.cv-pos-head { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--stone); grid-column: 1 / -1; }
+.cv-note-form { display: flex; gap: 8px; align-items: flex-start; }
+.cv-note-form textarea { flex: 1; font: inherit; font-size: 14px; padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface); color: var(--bark); resize: vertical; }
+.cv-note-form textarea:focus-visible { outline: 2px solid var(--invest); outline-offset: 1px; }
+.cv-notes { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; }
+.cv-notes li { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+.cv-notes p { margin: 0; white-space: pre-wrap; }
+.cv-notes small { grid-column: 1; }
+.cv-notes .cv-icon-btn { grid-row: 1 / span 2; grid-column: 2; }
+.cv-icon-btn { border: 0; background: none; color: var(--stone); cursor: pointer; padding: 6px; border-radius: 6px; min-width: 32px; min-height: 32px; }
+.cv-icon-btn:hover { color: var(--cv-down); background: var(--line); }
+.cv-note-cell { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--stone); font-size: 13px; }
+.cv-table td small { display: block; }
+.cv-table tfoot td { font-weight: 600; padding: 12px 8px; }
+.cv-pager { display: flex; gap: 8px; align-items: center; justify-content: flex-end; margin-top: 12px; font-size: 14px; flex-wrap: wrap; }
+.cv-pager select { font: inherit; margin-left: 4px; }
+.cv-history-sum { font-size: 14px; }
+.cv-nowrap { white-space: nowrap; }

@@ -57,15 +57,23 @@ export type PlanRow = {
 }
 export type TradeEvent = {
   id: string; date: string; kind: 'buy' | 'sell' | 'transfer'; account: string; quantity: number; price: number
-  cents: number; fees_cents: number; shares_after: number; avg_cost_after: number | null; realized_cents: number | null
+  cents: number; fees_cents: number; shares_after: number; avg_cost_after: number | null; realized_cents: number | null; note: string
 }
 export type HoldingDetail = {
   security: { id: string; ticker: string; name: string; kind: string; price: number | null }
   position: Position | null; events: TradeEvent[]
   avg: { date: string; shares: number; cost_cents: number; avg_cost: number | null }[]
-  prices: { date: string; price: number }[]; income: { date: string; cents: number }[]
+  prices: { date: string; price: number }[]
+  income: { id: string; date: string; cents: number; account: string; kind: string; note: string }[]
   realized_cents: number; daily: boolean
-  accounts: { account: string; quantity: number; value_cents: number; cost_cents: number | null; avg_cost: number | null }[]
+  accounts: HoldingAccount[]
+  dividends: { annual_cents: number; frequency: string; per_share: number | null; next: Payment | null }
+  notes: { id: number; text: string; created_at: string }[]
+}
+export type HoldingAccount = {
+  account: string; quantity: number; value_cents: number; cost_cents: number | null; avg_cost: number | null; share_pct: number | null
+  next_12m_cents: number; yield_on_cost_pct: number | null; received_cents: number; tax_pct: number
+  gain_cents: number | null; gain_pct: number | null; profit_cents: number; profit_pct: number | null
 }
 export type Targets = { categories: Category[]; holdings: TargetRow[]; total_cents: number; plan: PlanRow[] }
 
@@ -76,6 +84,8 @@ export const cv = {
   overview: (a: string) => request<Overview>('GET', `/conviction/overview${q(a)}`),
   holdings: (a: string) => request<{ holdings: Position[]; totals: Totals }>('GET', `/conviction/holdings${q(a)}`),
   holding: (id: string, a: string) => request<HoldingDetail>('GET', `/conviction/holding/${encodeURIComponent(id)}${q(a)}`),
+  addNote: (id: string, text: string) => request('POST', `/conviction/holding/${encodeURIComponent(id)}/notes`, { text }),
+  deleteNote: (id: string, note: number) => request('DELETE', `/conviction/holding/${encodeURIComponent(id)}/notes/${note}`),
   dividends: (a: string) => request<Dividends>('GET', `/conviction/dividends${q(a)}`),
   growth: (a: string) => request<{ history: HistoryPoint[]; holdings: Position[]; totals: Totals }>('GET', `/conviction/growth${q(a)}`),
   transactions: (a: string) => request<{ transactions: CvTxn[] }>('GET', `/conviction/transactions${q(a)}`),

@@ -128,6 +128,15 @@ class InvTarget(SQLModel, table=True):
     target_pct: float = 0
 
 
+class InvNote(SQLModel, table=True):
+    """Your own notes on a holding: why you bought it, what would make you sell."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    security_id: str = Field(index=True)
+    text: str = ""
+    created_at: datetime = Field(default_factory=utcnow)
+
+
 class InvAsset(SQLModel, table=True):
     """Something Plaid can't see: a rental, a CD, a private stake."""
 
@@ -506,6 +515,7 @@ class Book:
         held: dict[str, list[float]] = defaultdict(lambda: [0.0, 0.0])  # account -> [shares, cost_cents]
         events, avg = [], []
         realized: dict[str, int] = {}
+        realized_by_acct: dict[str, int] = defaultdict(int)
         for t in rows:
             q, c = held[t.account_id]
             # Below zero (a sale or move recorded before the buys behind it): incoming shares first fill
@@ -520,6 +530,7 @@ class Book:
                 held[t.account_id] = [q + t.quantity, c - share]
                 if t.type == "sell" and t.account_id in mine:
                     realized[t.id] = round(-t.amount_cents - (t.fees_cents or 0) - share)
+                    realized_by_acct[t.account_id] += realized[t.id]
                 if t.type == "transfer" and out > 0:
                     pool.append([t.date, out, share])
             else:  # transfer in: take the cost that left another of your accounts
@@ -555,22 +566,46 @@ class Book:
             kind = t.type if t.type != "sell" or t.quantity < 0 else "buy"
             events.append({"id": t.id, "date": t.date.isoformat(), "kind": kind, "account": names.get(t.account_id, ""),
                            "quantity": t.quantity, "price": t.price, "cents": t.amount_cents, "fees_cents": t.fees_cents,
-                           "shares_after": point["shares"], "avg_cost_after": point["avg_cost"], "realized_cents": realized.get(t.id)})
+                           "shares_after": point["shares"], "avg_cost_after": point["avg_cost"], "realized_cents": realized.get(t.id), "note": t.name})
         daily = {r.day.isoformat(): r.price for r in self.db.exec(select(InvPrice).where(InvPrice.security_id == security_id)).all() if r.price}
         # a daily price history once there is one; until then, the prices of your own trades
         prices = daily if len(daily) >= 20 else {**{e["date"]: e["price"] for e in events if e["kind"] in ("buy", "sell") and e["price"]}, **daily}
         s = self.secs.get(security_id)
         if s and s.price:
             prices.setdefault(self.today.isoformat(), s.price)
-        income = [{"date": t.date.isoformat(), "cents": -t.amount_cents} for t in self.incomes() if t.security_id == security_id]
+        tax_pct = self.settings["tax_pct"]
+        mine_income = [t for t in self.incomes() if t.security_id == security_id]
+        income = [{"id": t.id, "date": t.date.isoformat(), "cents": -t.amount_cents, "account": names.get(t.account_id, ""),
+                   "kind": t.subtype, "note": t.name} for t in mine_income]
+        fwd = self.forward_income().get(security_id, {})
+        held_now = sum(h.quantity for h in self.holdings if h.security_id == security_id)
+        acct_value: dict[str, int] = defaultdict(int)
+        for h in self.holdings:
+            acct_value[h.account_id] += h.value_cents
         accounts = []
         for h in self.holdings:
             if h.security_id == security_id and h.quantity:
+                got = sum(-t.amount_cents for t in mine_income if t.account_id == h.account_id)
+                nxt = round(fwd.get("annual_cents", 0) * h.quantity / held_now) if held_now else 0
+                cost = h.cost_basis_cents
+                gain = h.value_cents - cost if cost is not None else None
+                profit = (gain or 0) + got + realized_by_acct.get(h.account_id, 0)
                 accounts.append({"account": names.get(h.account_id, ""), "quantity": h.quantity, "value_cents": h.value_cents,
-                                 "cost_cents": h.cost_basis_cents,
-                                 "avg_cost": round(h.cost_basis_cents / 100 / h.quantity, 4) if h.cost_basis_cents is not None else None})
+                                 "cost_cents": cost, "avg_cost": round(cost / 100 / h.quantity, 4) if cost is not None else None,
+                                 "share_pct": round(h.value_cents / acct_value[h.account_id] * 100, 2) if acct_value[h.account_id] else None,
+                                 "next_12m_cents": nxt, "yield_on_cost_pct": round(nxt / cost * 100, 2) if cost and nxt else None,
+                                 "received_cents": got, "tax_pct": tax_pct,
+                                 "gain_cents": gain, "gain_pct": round(gain / cost * 100, 2) if cost and gain is not None else None,
+                                 "profit_cents": profit, "profit_pct": round(profit / cost * 100, 2) if cost else None})
+        upcoming = [c for c in self.calendar() if c["security_id"] == security_id]
+        dividends = {"annual_cents": fwd.get("annual_cents", 0), "frequency": fwd.get("frequency", ""),
+                     "per_share": round(fwd["annual_cents"] / 100 / held_now, 4) if fwd and held_now else None,
+                     "next": upcoming[0] if upcoming else None}
+        notes = [{"id": n.id, "text": n.text, "created_at": n.created_at.replace(tzinfo=None).isoformat() + "Z"}
+                 for n in self.db.exec(select(InvNote).where(InvNote.security_id == security_id).order_by(InvNote.created_at.desc())).all()]
         return {"events": events, "avg": avg, "prices": [{"date": d, "price": p} for d, p in sorted(prices.items())], "income": income,
-                "realized_cents": sum(realized.values()), "accounts": sorted(accounts, key=lambda a: -a["value_cents"]), "daily": len(daily) >= 20}
+                "realized_cents": sum(realized.values()), "accounts": sorted(accounts, key=lambda a: -a["value_cents"]), "daily": len(daily) >= 20,
+                "dividends": dividends, "notes": notes}
 
     def day_change(self) -> dict[str, dict]:
         """Change since the previous day Conviction saw a price."""

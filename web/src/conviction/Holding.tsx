@@ -1,13 +1,13 @@
-import { useId, useMemo, useState } from 'react'
+import { useId, useMemo, useState, type FormEvent } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { ArrowLeft } from 'lucide-react'
-import { cv, pct, qty, tone, usd, type HoldingDetail, type TradeEvent } from './cvApi'
+import { ArrowLeft, Trash2 } from 'lucide-react'
+import { cv, pct, qty, tone, usd, type HoldingAccount, type HoldingDetail, type TradeEvent } from './cvApi'
 import { useCv } from './ConvictionApp'
-import { Failed, Head, Loading, Panel, Stat, useLoad } from './Parts'
+import { Failed, Head, Loading, Panel, Stat, Tabs, useLoad } from './Parts'
 
-type Range = '1m' | '3m' | '6m' | 'ytd' | '1y' | '5y' | 'all'
+type Range = '7d' | '1m' | '3m' | '6m' | 'ytd' | '1y' | '5y' | 'all'
 const RANGES: { id: Range; label: string }[] = [
-  { id: '1m', label: '1M' }, { id: '3m', label: '3M' }, { id: '6m', label: '6M' }, { id: 'ytd', label: 'YTD' },
+  { id: '7d', label: '7D' }, { id: '1m', label: '1M' }, { id: '3m', label: '3M' }, { id: '6m', label: '6M' }, { id: 'ytd', label: 'YTD' },
   { id: '1y', label: '1Y' }, { id: '5y', label: '5Y' }, { id: 'all', label: 'All' },
 ]
 const DAY = 86400000
@@ -18,7 +18,7 @@ const KIND: Record<string, string> = { buy: 'Bought', sell: 'Sold', transfer: 'M
 
 function rangeStart(range: Range, first: number, end: number) {
   const now = new Date(end)
-  const back = { '1m': 31, '3m': 92, '6m': 183, '1y': 365, '5y': 5 * 365 } as Record<string, number>
+  const back = { '7d': 7, '1m': 31, '3m': 92, '6m': 183, '1y': 365, '5y': 5 * 365 } as Record<string, number>
   if (range === 'all') return first - 14 * DAY
   if (range === 'ytd') return new Date(now.getFullYear(), 0, 1).getTime()
   return end - back[range] * DAY
@@ -171,22 +171,165 @@ function TradeChart({ d, range }: { d: HoldingDetail; range: Range }) {
   )
 }
 
+/** Snowball's "My positions" card, one per account holding it. */
+function PositionCard({ a }: { a: HoldingAccount }) {
+  const row = (label: string, value: React.ReactNode, cls = '') => <div className="cv-pos-row"><dt>{label}</dt><dd className={cls}>{value}</dd></div>
+  return (
+    <section className="cv-pos-card" aria-label={a.account}>
+      <h3>{a.account}</h3>
+      <div className="cv-pos-cols">
+        <dl>
+          <dt className="cv-pos-head">General</dt><dd />
+          {row('Shares', qty(a.quantity))}
+          {row('Current value', usd(a.value_cents, { whole: false }))}
+          {row('Cost per share', a.avg_cost === null ? '—' : money(a.avg_cost))}
+          {row('Cost basis', a.cost_cents === null ? 'not shared' : usd(a.cost_cents, { whole: false }))}
+          {row('Share in account', a.share_pct === null ? '—' : pct(a.share_pct))}
+        </dl>
+        <dl>
+          <dt className="cv-pos-head">Dividends</dt><dd />
+          {row('Next 12 months', a.next_12m_cents ? usd(a.next_12m_cents, { whole: false }) : '—')}
+          {row('Yield on cost', a.yield_on_cost_pct === null ? '—' : pct(a.yield_on_cost_pct))}
+          {row('Received', a.received_cents ? usd(a.received_cents, { sign: true, whole: false }) : '—', tone(a.received_cents))}
+          {row('Tax', pct(a.tax_pct))}
+        </dl>
+        <dl>
+          <dt className="cv-pos-head">Returns</dt><dd />
+          {row('Total profit', <>{usd(a.profit_cents, { sign: true, whole: false })} <small>({pct(a.profit_pct, true)})</small></>, tone(a.profit_cents))}
+          {row('Capital gain', a.gain_cents === null ? '—' : <>{usd(a.gain_cents, { sign: true, whole: false })} <small>({pct(a.gain_pct, true)})</small></>, tone(a.gain_cents))}
+        </dl>
+      </div>
+    </section>
+  )
+}
+
+function Notes({ id, notes, reload }: { id: string; notes: HoldingDetail['notes']; reload: () => void }) {
+  const [text, setText] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  async function add(e: FormEvent) {
+    e.preventDefault()
+    if (!text.trim()) return
+    setBusy(true); setError('')
+    try { await cv.addNote(id, text); setText(''); reload() } catch (err) { setError((err as Error).message) } finally { setBusy(false) }
+  }
+  return (
+    <Panel title="Notes">
+      <form className="cv-note-form" onSubmit={add}>
+        <textarea value={text} onChange={(e) => setText(e.target.value)} rows={2} placeholder="Why you hold it, what would make you sell…" aria-label="New note" />
+        <button className="btn btn-small cv-btn-primary" disabled={busy || !text.trim()}>{busy ? 'Saving…' : 'Add note'}</button>
+      </form>
+      {error && <p className="cv-down" role="alert">{error}</p>}
+      {notes.length > 0 && (
+        <ul className="cv-notes">
+          {notes.map((n) => (
+            <li key={n.id}>
+              <p>{n.text}</p>
+              <small className="muted">{new Date(n.created_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}</small>
+              <button className="cv-icon-btn" aria-label="Delete note" onClick={async () => { await cv.deleteNote(id, n.id); reload() }}><Trash2 size={15} /></button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Panel>
+  )
+}
+
+type ListTab = 'trades' | 'incomes'
+
+function History({ d, price }: { d: HoldingDetail; price: number }) {
+  const [tab, setTab] = useState<ListTab>('trades')
+  const [size, setSize] = useState(25)
+  const [page, setPage] = useState(0)
+  const trades = useMemo(() => [...d.events].reverse(), [d])
+  const incomes = useMemo(() => [...d.income].reverse(), [d])
+  const rows = tab === 'trades' ? trades : incomes
+  const pages = Math.max(1, Math.ceil(rows.length / size))
+  const at = Math.min(page, pages - 1)
+  const shown = rows.slice(at * size, at * size + size)
+  // a buy's profit: what those shares are worth today against what they cost; a sale's: what it realized
+  const lotProfit = (e: TradeEvent) => (e.kind === 'buy' && price && e.price ? Math.round((price - e.price) * e.quantity * 100) - (e.fees_cents || 0) : e.realized_cents)
+  const spent = d.events.filter((e) => e.kind === 'buy').reduce((a, e) => a + Math.max(0, e.cents), 0)
+  const shares = d.avg.length ? d.avg[d.avg.length - 1].shares : 0
+  const lotTotal = trades.reduce((a, e) => a + (lotProfit(e) ?? 0), 0)
+  const got = incomes.reduce((a, i) => a + i.cents, 0)
+  return (
+    <Panel>
+      <div className="cv-toolbar">
+        <Tabs label="History" value={tab} onChange={(v) => { setTab(v); setPage(0) }}
+          options={[{ id: 'trades', label: `Transactions (${trades.length})` }, { id: 'incomes', label: `Incomes (${incomes.length})` }]} />
+        <span className="muted cv-history-sum">{tab === 'trades' ? `Bought ${usd(spent, { whole: false })}` : `Received ${usd(got, { whole: false })}`}</span>
+      </div>
+      {rows.length === 0 ? <p className="cv-state muted">{tab === 'trades' ? 'No buys or sales in the history Conviction has.' : 'No dividends or interest from this holding yet.'}</p> : (
+        <div className="cv-table-wrap">
+          {tab === 'trades' ? (
+            <table className="cv-table">
+              <thead><tr><th>Operation</th><th>Date</th><th>Account</th><th className="num">Shares</th><th className="num">Price</th><th className="num">Fee</th><th className="num">Amount</th><th className="num">Profit</th><th className="num">Average cost after</th><th>Note</th></tr></thead>
+              <tbody>
+                {(shown as TradeEvent[]).map((e) => {
+                  const lp = lotProfit(e)
+                  const base = e.kind === 'buy' ? Math.max(0, e.cents) : null
+                  return (
+                    <tr key={e.id} className={e.kind === 'transfer' ? 'is-quiet' : ''}>
+                      <td className={e.kind === 'buy' ? 'cv-up' : e.kind === 'sell' ? 'cv-down' : ''}>{e.kind === 'buy' ? 'Buy' : e.kind === 'sell' ? 'Sell' : e.quantity > 0 ? 'Moved in' : 'Moved out'}</td>
+                      <td className="cv-nowrap">{dateLabel(e.date)}</td>
+                      <td>{e.account}</td>
+                      <td className="num">{qty(Math.abs(e.quantity))}</td>
+                      <td className="num">{e.price && e.kind !== 'transfer' ? money(e.price) : ''}</td>
+                      <td className="num">{e.kind === 'transfer' ? '' : usd(e.fees_cents || 0, { whole: false })}</td>
+                      <td className="num">{e.kind === 'transfer' ? '' : usd(-e.cents, { whole: false, sign: true })}</td>
+                      <td className={`num ${tone(lp)}`}>{lp == null ? '' : <>{usd(lp, { sign: true, whole: false })}{base ? <small>{pct((lp / base) * 100, true)}</small> : null}</>}</td>
+                      <td className="num">{e.avg_cost_after === null ? '—' : money(e.avg_cost_after)}</td>
+                      <td className="cv-note-cell" title={e.note}>{e.note}</td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+              <tfoot><tr><td>Total</td><td /><td /><td className="num">{qty(shares)}</td><td /><td /><td /><td className={`num ${tone(lotTotal)}`}>{usd(lotTotal, { sign: true, whole: false })}</td><td /><td /></tr></tfoot>
+            </table>
+          ) : (
+            <table className="cv-table">
+              <thead><tr><th>Date</th><th>Kind</th><th>Account</th><th className="num">Amount</th><th>Note</th></tr></thead>
+              <tbody>
+                {(shown as HoldingDetail['income']).map((i) => (
+                  <tr key={i.id}><td className="cv-nowrap">{dateLabel(i.date)}</td><td>{i.kind ? i.kind[0].toUpperCase() + i.kind.slice(1) : 'Income'}</td><td>{i.account}</td>
+                    <td className="num cv-up">{usd(i.cents, { sign: true, whole: false })}</td><td className="cv-note-cell" title={i.note}>{i.note}</td></tr>
+                ))}
+              </tbody>
+              <tfoot><tr><td>Total</td><td /><td /><td className="num cv-up">{usd(got, { sign: true, whole: false })}</td><td /></tr></tfoot>
+            </table>
+          )}
+        </div>
+      )}
+      {rows.length > 25 && (
+        <div className="cv-pager">
+          <span className="muted">{at * size + 1}–{Math.min(rows.length, at * size + size)} of {rows.length}</span>
+          <button className="btn btn-small" disabled={at === 0} onClick={() => setPage(at - 1)}>Previous</button>
+          <button className="btn btn-small" disabled={at >= pages - 1} onClick={() => setPage(at + 1)}>Next</button>
+          <label className="muted">Rows <select value={size} onChange={(e) => { setSize(Number(e.target.value)); setPage(0) }}>
+            {[25, 50, 100].map((n) => <option key={n} value={n}>{n}</option>)}
+          </select></label>
+        </div>
+      )}
+    </Panel>
+  )
+}
+
 export default function Holding() {
   const { id = '' } = useParams()
   const { account } = useCv()
-  const [range, setRange] = useState<Range>('all')
+  const [range, setRange] = useState<Range>('1y')
   const { data, error, reload } = useLoad(() => cv.holding(id, account), [id, account])
-  const rows = useMemo(() => (data ? [...data.events].reverse() : []), [data])
   if (error) return <Failed error={error} retry={reload} />
   if (!data) return <Loading rows={5} />
   const s = data.security, p = data.position
-  const bought = data.events.filter((e) => e.kind === 'buy')
-  const spent = bought.reduce((a, e) => a + Math.max(0, e.cents), 0)
   const received = data.income.reduce((a, i) => a + i.cents, 0)
   const ours = data.avg.length ? data.avg[data.avg.length - 1].avg_cost : null
   const differs = p?.avg_cost && ours && Math.abs(ours - p.avg_cost) / p.avg_cost > 0.005
   const profit = (p?.gain_cents ?? 0) + data.realized_cents + received
-  const invested = p?.has_cost ? p.cost_cents : 0
+  const price = p?.price || (data.prices.length ? data.prices[data.prices.length - 1].price : 0)
+  const dv = data.dividends
+  const day = p?.day_change_pct ?? null
 
   return (
     <div className="cv-page">
@@ -194,6 +337,12 @@ export default function Holding() {
       <Head title={s.ticker || s.name}>
         <span className="muted">{s.ticker ? s.name : ''} · {s.kind}</span>
       </Head>
+      <div className="cv-quote">
+        <b>{price ? money(price) : '—'}</b>
+        {day !== null && <span className={tone(day)}>{pct(day, true)} today</span>}
+        {dv.annual_cents > 0 && <span className="muted">{dv.frequency} dividend · {dv.per_share ? `${money(dv.per_share)} a share a year` : ''}{p?.yield_pct ? ` · ${pct(p.yield_pct)} yield` : ''}</span>}
+        {dv.next && <span className="muted">Next payment about {dateLabel(dv.next.date)} ({usd(dv.next.cents, { whole: false })})</span>}
+      </div>
       <div className="cv-stats">
         <Stat label="Value" value={p ? usd(p.value_cents) : usd(0)} sub={p ? `${qty(p.quantity)} at ${money(p.price)}` : 'Not held now'} />
         <Stat label="Average cost" value={p?.avg_cost ? money(p.avg_cost) : ours ? money(ours) : '—'}
@@ -201,10 +350,9 @@ export default function Holding() {
         <Stat label="Capital gain" value={<span className={tone(p?.gain_cents)}>{p?.gain_cents == null ? '—' : usd(p.gain_cents, { sign: true })}</span>}
           sub={p ? pct(p.gain_pct, true) : undefined} subTone={tone(p?.gain_pct)} />
         <Stat label="Total profit" value={<span className={tone(profit)}>{usd(profit, { sign: true })}</span>}
-          sub={`${data.realized_cents ? `${usd(data.realized_cents, { sign: true })} from sales · ` : ''}${usd(received)} dividends`}
-          subTone={invested ? '' : undefined} />
+          sub={`${data.realized_cents ? `${usd(data.realized_cents, { sign: true })} from sales · ` : ''}${usd(received)} dividends`} />
       </div>
-      <Panel title="Price, buys and your average cost" action={
+      <Panel title="Price history" action={
         <div className="cv-chips" role="group" aria-label="Period">
           {RANGES.map((r) => <button key={r.id} className={range === r.id ? 'is-on' : ''} onClick={() => setRange(r.id)}>{r.label}</button>)}
         </div>
@@ -214,45 +362,16 @@ export default function Holding() {
           {data.daily
             ? 'Daily closing prices from free public sources (Coinbase for crypto, Yahoo Finance for stocks and funds). '
             : 'No daily price history for this one, so the line joins the prices of your own trades and each day Conviction synced. '}
-          {bought.length} buys, {usd(spent)} spent.
-          {differs ? ` Your broker reports an average cost of ${money(p!.avg_cost!)}; the step line is worked out from your trades (${money(ours!)}).` : ''}
+          {differs ? `Your broker reports an average cost of ${money(p!.avg_cost!)}; the step line is worked out from your trades (${money(ours!)}).` : ''}
         </p>
       </Panel>
-      {data.accounts.length > 1 && (
-        <div className="cv-stats">
-          {data.accounts.map((a) => (
-            <div key={a.account} className="cv-stat">
-              <span className="cv-stat-label">{a.account}</span>
-              <b className="cv-stat-value">{usd(a.value_cents)}</b>
-              <span className="cv-stat-sub muted">{qty(a.quantity)}{a.avg_cost !== null ? ` · ${money(a.avg_cost)} average cost` : ''}</span>
-              {a.cost_cents !== null && <span className={`cv-stat-sub ${tone(a.value_cents - a.cost_cents)}`}>{usd(a.value_cents - a.cost_cents, { sign: true })}</span>}
-            </div>
-          ))}
-        </div>
+      {data.accounts.length > 0 && (
+        <Panel title="My positions">
+          <div className="cv-pos-list">{data.accounts.map((a) => <PositionCard key={a.account} a={a} />)}</div>
+        </Panel>
       )}
-      <Panel title="Trades">
-        {rows.length === 0 ? <p className="cv-state muted">No buys or sales in the history Conviction has.</p> : (
-          <div className="cv-table-wrap">
-            <table className="cv-table">
-              <thead><tr><th>Date</th><th>What</th><th>Account</th><th className="num">Shares</th><th className="num">Price</th><th className="num">Amount</th><th className="num">Realized</th><th className="num">Average cost after</th></tr></thead>
-              <tbody>
-                {rows.map((e) => (
-                  <tr key={e.id} className={e.kind === 'transfer' ? 'is-quiet' : ''}>
-                    <td>{dateLabel(e.date)}</td>
-                    <td className={e.kind === 'buy' ? 'cv-up' : e.kind === 'sell' ? 'cv-down' : ''}>{KIND[e.kind]}{e.kind === 'transfer' ? (e.quantity > 0 ? ' in' : ' out') : ''}</td>
-                    <td>{e.account}</td>
-                    <td className="num">{qty(Math.abs(e.quantity))}</td>
-                    <td className="num">{e.price && e.kind !== 'transfer' ? money(e.price) : ''}</td>
-                    <td className="num">{e.kind === 'transfer' ? '' : usd(Math.abs(e.cents), { whole: false })}</td>
-                    <td className={`num ${tone(e.realized_cents)}`}>{e.realized_cents == null ? '' : usd(e.realized_cents, { sign: true })}</td>
-                    <td className="num">{e.avg_cost_after === null ? '—' : money(e.avg_cost_after)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </Panel>
+      <Notes id={s.id} notes={data.notes} reload={reload} />
+      <History d={data} price={price} />
     </div>
   )
 }

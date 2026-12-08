@@ -99,6 +99,31 @@ async def holding(security_id: str, account: str = "", db: Session = Depends(req
             "position": pos, **b.trades(security_id)}
 
 
+class NoteBody(BaseModel):
+    text: str
+
+
+@router.post("/holding/{security_id}/notes")
+def add_note(security_id: str, body: NoteBody, db: Session = Depends(require_login)):
+    text = body.text.strip()
+    if not text:
+        raise HTTPException(400, "Write something first")
+    if not db.get(cv.InvSecurity, security_id):
+        raise HTTPException(404, "No such holding")
+    db.add(cv.InvNote(security_id=security_id, text=text[:4000]))
+    db.commit()
+    return {"ok": True}
+
+
+@router.delete("/holding/{security_id}/notes/{note_id}")
+def delete_note(security_id: str, note_id: int, db: Session = Depends(require_login)):
+    n = db.get(cv.InvNote, note_id)
+    if n and n.security_id == security_id:
+        db.delete(n)
+        db.commit()
+    return {"ok": True}
+
+
 @router.get("/dividends")
 def dividends(account: str = "", db: Session = Depends(require_login)):
     b = cv.Book(db, account)
