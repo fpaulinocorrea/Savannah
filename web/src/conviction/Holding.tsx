@@ -5,10 +5,10 @@ import { cv, pct, qty, tone, usd, type HoldingAccount, type HoldingDetail, type 
 import { useCv } from './ConvictionApp'
 import { Failed, Head, Loading, Panel, Stat, Tabs, useLoad } from './Parts'
 
-type Range = '7d' | '1m' | '3m' | '6m' | 'ytd' | '1y' | '5y' | 'all'
+type Range = '7d' | '1m' | '3m' | '6m' | 'ytd' | '1y' | '5y' | '10y' | 'all'
 const RANGES: { id: Range; label: string }[] = [
   { id: '7d', label: '7D' }, { id: '1m', label: '1M' }, { id: '3m', label: '3M' }, { id: '6m', label: '6M' }, { id: 'ytd', label: 'YTD' },
-  { id: '1y', label: '1Y' }, { id: '5y', label: '5Y' }, { id: 'all', label: 'All' },
+  { id: '1y', label: '1Y' }, { id: '5y', label: '5Y' }, { id: '10y', label: '10Y' }, { id: 'all', label: 'All' },
 ]
 const DAY = 86400000
 const t = (d: string) => new Date(d + 'T12:00:00').getTime()
@@ -18,7 +18,7 @@ const KIND: Record<string, string> = { buy: 'Bought', sell: 'Sold', transfer: 'M
 
 function rangeStart(range: Range, first: number, end: number) {
   const now = new Date(end)
-  const back = { '7d': 7, '1m': 31, '3m': 92, '6m': 183, '1y': 365, '5y': 5 * 365 } as Record<string, number>
+  const back = { '7d': 7, '1m': 31, '3m': 92, '6m': 183, '1y': 365, '5y': 5 * 365, '10y': 10 * 365 } as Record<string, number>
   if (range === 'all') return first - 14 * DAY
   if (range === 'ytd') return new Date(now.getFullYear(), 0, 1).getTime()
   return end - back[range] * DAY
@@ -31,7 +31,9 @@ function TradeChart({ d, range }: { d: HoldingDetail; range: Range }) {
   const id = useId()
   const [hot, setHot] = useState<Hot>(null)
   const end = Date.now()
-  const first = d.events.length ? t(d.events[0].date) : d.prices.length ? t(d.prices[0].date) : end - 365 * DAY
+  // All = the whole price history (up to 10 years), or back to your first trade if that is earlier
+  const firsts = [d.events[0]?.date, d.prices[0]?.date].filter(Boolean).map((s) => t(s as string))
+  const first = firsts.length ? Math.min(...firsts) : end - 365 * DAY
   const start = rangeStart(range, first, end)
   const inRange = (s: string) => t(s) >= start
   const ev = d.events.filter((e) => inRange(e.date))
@@ -360,7 +362,7 @@ export default function Holding() {
         <TradeChart d={data} range={range} />
         <p className="cv-note muted">
           {data.daily
-            ? 'Daily closing prices from free public sources (Coinbase for crypto, Yahoo Finance for stocks and funds). '
+            ? 'Daily closing prices from Yahoo Finance, up to 10 years back (Coinbase for crypto Yahoo lacks). '
             : 'No daily price history for this one, so the line joins the prices of your own trades and each day Conviction synced. '}
           {differs ? `Your broker reports an average cost of ${money(p!.avg_cost!)}; the step line is worked out from your trades (${money(ours!)}).` : ''}
         </p>

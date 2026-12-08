@@ -1,75 +1,138 @@
-"""Daily price history for one holding, from free public sources (no account, no key, no subscription).
+"""Daily price history for every holding, from free public sources (no account, no key, no subscription).
 
-Crypto: Coinbase Exchange's public daily candles. Stocks, ETFs and funds: Yahoo Finance's public chart data
-(not an official API: if it stops answering, the chart falls back to the prices Conviction already has).
-Saved into InvPrice, so each day is fetched once."""
+Stocks, ETFs, funds and crypto: Yahoo Finance through the yfinance library, 10 years back. Crypto falls back to
+Coinbase Exchange's public daily candles if Yahoo has nothing. Saved into InvPrice, so each day is fetched once;
+if a source stops answering, the chart keeps the prices Conviction already has."""
 
+import asyncio
 import logging
 from datetime import date, datetime, timedelta, timezone
 
 import httpx
 from sqlmodel import Session, select
 
-from .conviction import InvPrice, InvSecurity, InvTxn
+from .conviction import InvPrice, InvSecurity
 
 log = logging.getLogger("conviction.prices")
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) Conviction/1.0"}
+YEARS = 10
+_lock = asyncio.Lock()
 
 
-def _first_day(db: Session, security_id: str) -> date | None:
-    days = [t.date for t in db.exec(select(InvTxn).where(InvTxn.security_id == security_id)).all()]
-    return min(days) if days else None
+def _window() -> tuple[date, date]:
+    end = date.today() - timedelta(days=1)
+    return end - timedelta(days=YEARS * 365 + 3), end
 
 
-async def _coinbase(client: httpx.AsyncClient, coin: str, start: date, end: date) -> dict[date, float]:
-    out: dict[date, float] = {}
-    a = start
-    while a <= end:
-        b = min(end, a + timedelta(days=299))  # 300 candles a request
-        r = await client.get(f"https://api.exchange.coinbase.com/products/{coin}-USD/candles",
-                             params={"granularity": 86400, "start": a.isoformat(), "end": (b + timedelta(days=1)).isoformat()})
-        r.raise_for_status()
-        for ts, _lo, _hi, _open, close, _vol in r.json():
-            out[datetime.fromtimestamp(ts, timezone.utc).date()] = float(close)
-        a = b + timedelta(days=1)
+def _symbol(s: InvSecurity) -> str:
+    t = s.ticker.strip().upper()
+    return f"{t}-USD" if s.type == "cryptocurrency" else t.replace(".", "-")
+
+
+def _wanted(db: Session, only: str = "") -> list[InvSecurity]:
+    q = select(InvSecurity)
+    if only:
+        q = q.where(InvSecurity.id == only)
+    return [s for s in db.exec(q).all() if not s.is_cash and s.ticker and not s.ticker.startswith("CUR:")]
+
+
+def _have(db: Session, security_id: str) -> set[date]:
+    return {r.day for r in db.exec(select(InvPrice).where(InvPrice.security_id == security_id)).all()}
+
+
+def _complete(have: set[date], start: date, end: date, listed: date | None) -> bool:
+    hist = [d for d in have if d < date.today()]
+    if not hist:
+        return False
+    # weekends and holidays leave small gaps; a younger listing starts where it starts
+    return min(hist) <= max(start, listed or start) + timedelta(days=7) and max(hist) >= end - timedelta(days=4)
+
+
+def _yf(symbols: list[str], start: date, end: date) -> dict[str, dict[date, float]]:
+    """Daily closes (as traded, not dividend-adjusted, so they line up with your trade prices)."""
+    import yfinance as yf
+
+    df = yf.download(symbols, start=start.isoformat(), end=(end + timedelta(days=1)).isoformat(), interval="1d",
+                     auto_adjust=False, actions=False, progress=False, group_by="ticker", threads=True)
+    out: dict[str, dict[date, float]] = {}
+    if df is None or df.empty:
+        return out
+    for sym in symbols:
+        try:
+            col = df[sym]["Close"]
+        except KeyError:
+            if len(symbols) > 1 or "Close" not in df.columns:
+                continue
+            col = df["Close"]
+        got = {ts.date(): float(v) for ts, v in col.dropna().items() if v > 0}
+        if got:
+            out[sym] = got
     return out
 
 
-async def _yahoo(client: httpx.AsyncClient, ticker: str, start: date, end: date) -> dict[date, float]:
-    p1 = int(datetime(start.year, start.month, start.day, tzinfo=timezone.utc).timestamp())
-    p2 = int(datetime(end.year, end.month, end.day, tzinfo=timezone.utc).timestamp()) + 86400
-    r = await client.get(f"https://query1.finance.yahoo.com/v8/finance/chart/{ticker.replace('.', '-')}",
-                         params={"period1": p1, "period2": p2, "interval": "1d"})
-    r.raise_for_status()
-    res = r.json()["chart"]["result"][0]
-    offset = res["meta"].get("gmtoffset", 0)
-    closes = res["indicators"]["quote"][0].get("close") or []
-    return {datetime.fromtimestamp(ts + offset, timezone.utc).date(): float(c) for ts, c in zip(res.get("timestamp") or [], closes) if c}
+async def _coinbase(coin: str, start: date, end: date) -> dict[date, float]:
+    out: dict[date, float] = {}
+    async with httpx.AsyncClient(timeout=20, headers=UA) as client:
+        a = start
+        while a <= end:
+            b = min(end, a + timedelta(days=299))  # 300 candles a request
+            r = await client.get(f"https://api.exchange.coinbase.com/products/{coin}-USD/candles",
+                                 params={"granularity": 86400, "start": a.isoformat(), "end": (b + timedelta(days=1)).isoformat()})
+            if r.status_code == 404:
+                break
+            r.raise_for_status()
+            for ts, _lo, _hi, _open, close, _vol in r.json():
+                out[datetime.fromtimestamp(ts, timezone.utc).date()] = float(close)
+            a = b + timedelta(days=1)
+    return out
+
+
+_listed: dict[str, date] = {}  # first day a source has, for symbols younger than 10 years (this run only)
+
+
+async def backfill_all(db: Session, only: str = "") -> dict[str, int]:
+    """Fill in 10 years of daily closes for every security (or just `only`). Returns days added per ticker."""
+    async with _lock:
+        start, end = _window()
+        todo = [s for s in _wanted(db, only) if not _complete(_have(db, s.id), start, end, _listed.get(s.id))]
+        if not todo:
+            return {}
+        by_sym = {_symbol(s): s for s in todo}
+        try:
+            got = await asyncio.to_thread(_yf, list(by_sym), start, end)
+        except Exception as e:
+            log.warning("yfinance history: %s", e)
+            got = {}
+        for sym, s in by_sym.items():
+            if sym not in got and s.type == "cryptocurrency":
+                try:
+                    if c := await _coinbase(s.ticker.upper(), start, end):
+                        got[sym] = c
+                except Exception as e:
+                    log.warning("coinbase history for %s: %s", s.ticker, e)
+        added: dict[str, int] = {}
+        for sym, s in by_sym.items():
+            series = got.get(sym)
+            if not series:
+                log.info("no price history for %s", s.ticker)
+                continue
+            _listed[s.id] = min(series)
+            have = _have(db, s.id)
+            n = 0
+            for d, p in series.items():
+                if d not in have and d < date.today():
+                    db.add(InvPrice(security_id=s.id, day=d, price=p))
+                    n += 1
+            added[s.ticker] = n
+        db.commit()
+        if added:
+            log.info("price history added: %s", added)
+        return added
 
 
 async def backfill(db: Session, security_id: str) -> None:
-    """Fill in daily prices from the first trade (or 5 years back) to yesterday. Quietly does nothing if the source fails."""
-    s = db.get(InvSecurity, security_id)
-    if not s or s.is_cash or not s.ticker or s.ticker.startswith("CUR:"):
-        return
-    have = {r.day for r in db.exec(select(InvPrice).where(InvPrice.security_id == security_id)).all()}
-    first = _first_day(db, security_id)
-    end = date.today() - timedelta(days=1)
-    start = min(first, end - timedelta(days=365)) if first else end - timedelta(days=5 * 365)
-    start -= timedelta(days=14)
-    hist = [d for d in have if d < date.today()]
-    if hist and min(hist) <= start + timedelta(days=7) and max(hist) >= end - timedelta(days=4):
-        return  # already have it (weekends and holidays leave small gaps)
+    """One holding, when its page opens. Quietly does nothing if the source fails."""
     try:
-        async with httpx.AsyncClient(timeout=20, headers=UA) as client:
-            if s.type == "cryptocurrency":
-                got = await _coinbase(client, s.ticker, start, end)
-            else:
-                got = await _yahoo(client, s.ticker, start, end)
+        await backfill_all(db, security_id)
     except Exception as e:
-        log.warning("price history for %s: %s", s.ticker, e)
-        return
-    for d, p in got.items():
-        if d not in have and d < date.today():
-            db.add(InvPrice(security_id=security_id, day=d, price=p))
-    db.commit()
+        log.warning("price history for %s: %s", security_id, e)

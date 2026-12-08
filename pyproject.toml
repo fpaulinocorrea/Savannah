@@ -11,6 +11,7 @@ dependencies = [
     "anthropic>=0.60",
     "openpyxl>=3.1",
     "python-multipart>=0.0.9",
+    "yfinance>=1.8.0",
 ]
 
 [tool.uv]

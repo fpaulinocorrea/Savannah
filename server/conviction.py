@@ -297,6 +297,12 @@ async def sync_all() -> None:
                 except Exception:
                     log.exception("crypto prices")
                 take_snapshot(db)
+                try:  # 10 years of daily closes for every symbol (only the missing days are fetched)
+                    from . import conviction_prices
+
+                    await conviction_prices.backfill_all(db)
+                except Exception:
+                    log.exception("price history")
                 state["last_error"] = errors[0] if errors else ""
         except Exception as e:
             log.exception("investments sync failed")
