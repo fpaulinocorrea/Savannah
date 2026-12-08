@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { cv, pct, qty, tone, usd, type Position } from './cvApi'
 import { useCv } from './ConvictionApp'
 import { Meter } from './Charts'
@@ -10,7 +10,7 @@ type Col = { key: string; label: string; num?: boolean; sort: (p: Position) => n
 
 const name: Col = {
   key: 'name', label: 'Holding', sort: (p) => (p.ticker || p.name).toLowerCase(),
-  cell: (p) => <><b className="cv-ticker">{p.ticker || p.name}</b><small className="muted">{p.ticker ? p.name : p.kind}</small></>,
+  cell: (p) => <>{p.id.startsWith('asset:') ? <b className="cv-ticker">{p.name}</b> : <Link to={`/conviction/holdings/${encodeURIComponent(p.id)}`} className="cv-ticker cv-row-link">{p.ticker || p.name}</Link>}<small className="muted">{p.ticker ? p.name : p.kind}</small></>,
 }
 const value: Col = { key: 'value', label: 'Value', num: true, sort: (p) => p.value_cents, cell: (p) => usd(p.value_cents) }
 const weight: Col = { key: 'weight', label: 'Share', num: true, sort: (p) => p.weight_pct, cell: (p) => <>{pct(p.weight_pct)}<Meter now={p.weight_pct} /></> }

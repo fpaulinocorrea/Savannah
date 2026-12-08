@@ -8,7 +8,7 @@ from pydantic import BaseModel
 from sqlmodel import Session, select
 
 from . import conviction as cv
-from . import plaid
+from . import conviction_prices, plaid
 from .auth import require_login
 
 router = APIRouter(prefix="/api/conviction")
@@ -85,6 +85,18 @@ def overview(account: str = "", db: Session = Depends(require_login)):
 def holdings(account: str = "", db: Session = Depends(require_login)):
     b = cv.Book(db, account)
     return {"holdings": b.positions(), "totals": b.totals()}
+
+
+@router.get("/holding/{security_id}")
+async def holding(security_id: str, account: str = "", db: Session = Depends(require_login)):
+    await conviction_prices.backfill(db, security_id)
+    b = cv.Book(db, account)
+    sec = b.secs.get(security_id)
+    if not sec:
+        raise HTTPException(404, "No such holding")
+    pos = next((p for p in b.positions() if p["id"] == security_id), None)
+    return {"security": {"id": sec.id, "ticker": sec.ticker, "name": sec.name, "kind": cv.KIND_LABEL.get(sec.type, "Other"), "price": sec.price},
+            "position": pos, **b.trades(security_id)}
 
 
 @router.get("/dividends")

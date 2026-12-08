@@ -490,6 +490,88 @@ class Book:
                                 "cents": round(a.annual_income_cents / 12 * tax), "status": "Estimated"})
         return sorted(out, key=lambda x: x["date"])
 
+    def trades(self, security_id: str) -> dict:
+        """Every buy, sell and transfer of one security, with the average cost after each one.
+
+        Average cost: a buy adds its cost, a sale or transfer out takes away its share of the cost.
+        A transfer between your own accounts (Merrill to Schwab, Coinbase to the cold wallet) carries
+        the cost across, so moving shares doesn't change what you paid for them."""
+        mine = {a.id for a in self.accounts}
+        names = {a.id: a.name for a in self.db.exec(select(InvAccount)).all()}
+        rows = sorted((t for t in self.db.exec(select(InvTxn).where(InvTxn.security_id == security_id)).all()
+                       if t.type in ("buy", "sell", "transfer") and t.quantity),
+                      key=lambda t: (t.date, t.type == "transfer" and t.quantity > 0))  # same day: transfers out before transfers in
+        # transfers out park their cost here until a transfer in within a few days picks it up
+        pool: list[list] = []  # [date, shares, cost_cents]
+        held: dict[str, list[float]] = defaultdict(lambda: [0.0, 0.0])  # account -> [shares, cost_cents]
+        events, avg = [], []
+        realized: dict[str, int] = {}
+        for t in rows:
+            q, c = held[t.account_id]
+            # Below zero (a sale or move recorded before the buys behind it): incoming shares first fill
+            # that hole and bring no cost; only the rest adds to what you paid.
+            kept = min(t.quantity, max(0.0, q + t.quantity)) / t.quantity if t.quantity > 0 else 0
+            if t.type == "buy" or (t.type == "sell" and t.quantity > 0):
+                cost = max(0, t.amount_cents) + (t.fees_cents or 0) if t.type == "buy" else 0
+                held[t.account_id] = [q + t.quantity, c + cost * kept]
+            elif t.quantity < 0:  # sale or transfer out: average cost method
+                out = min(-t.quantity, q) if q > 0 else 0
+                share = c * out / q if q > 0 else 0
+                held[t.account_id] = [q + t.quantity, c - share]
+                if t.type == "sell" and t.account_id in mine:
+                    realized[t.id] = round(-t.amount_cents - (t.fees_cents or 0) - share)
+                if t.type == "transfer" and out > 0:
+                    pool.append([t.date, out, share])
+            else:  # transfer in: take the cost that left another of your accounts
+                need, cost = t.quantity, 0.0
+                for p in pool:
+                    if need <= 1e-9:
+                        break
+                    if p[1] <= 1e-9 or abs((t.date - p[0]).days) > 7:
+                        continue
+                    take = min(need, p[1])
+                    cost += p[2] * take / p[1]
+                    p[2] -= p[2] * take / p[1]
+                    p[1] -= take
+                    need -= take
+                if need > 1e-9:  # nothing to match: the price on the row (what it cost where it came from), else the running average
+                    tq = sum(v[0] for v in held.values() if v[0] > 0)
+                    tc = sum(v[1] for v in held.values() if v[0] > 0)
+                    cost += t.price * 100 * need if t.price else (tc / tq * need if tq else 0)
+                held[t.account_id] = [q + t.quantity, c + cost * kept]
+            if t.account_id not in mine:
+                continue
+            qs = sum(held[a][0] for a in mine if a in held)
+            qs = 0.0 if abs(qs) < 1e-7 else qs
+            # average over the accounts that hold shares: one below zero has no cost to spread
+            pq = sum(held[a][0] for a in mine if a in held and held[a][0] > 1e-9)
+            cs = sum(held[a][1] for a in mine if a in held and held[a][0] > 1e-9)
+            point = {"date": t.date.isoformat(), "shares": round(qs, 8), "cost_cents": round(cs) if pq else 0,
+                     "avg_cost": round(cs / 100 / pq, 4) if pq and qs > 0 else None}
+            if avg and avg[-1]["date"] == point["date"]:
+                avg[-1] = point
+            else:
+                avg.append(point)
+            kind = t.type if t.type != "sell" or t.quantity < 0 else "buy"
+            events.append({"id": t.id, "date": t.date.isoformat(), "kind": kind, "account": names.get(t.account_id, ""),
+                           "quantity": t.quantity, "price": t.price, "cents": t.amount_cents, "fees_cents": t.fees_cents,
+                           "shares_after": point["shares"], "avg_cost_after": point["avg_cost"], "realized_cents": realized.get(t.id)})
+        daily = {r.day.isoformat(): r.price for r in self.db.exec(select(InvPrice).where(InvPrice.security_id == security_id)).all() if r.price}
+        # a daily price history once there is one; until then, the prices of your own trades
+        prices = daily if len(daily) >= 20 else {**{e["date"]: e["price"] for e in events if e["kind"] in ("buy", "sell") and e["price"]}, **daily}
+        s = self.secs.get(security_id)
+        if s and s.price:
+            prices.setdefault(self.today.isoformat(), s.price)
+        income = [{"date": t.date.isoformat(), "cents": -t.amount_cents} for t in self.incomes() if t.security_id == security_id]
+        accounts = []
+        for h in self.holdings:
+            if h.security_id == security_id and h.quantity:
+                accounts.append({"account": names.get(h.account_id, ""), "quantity": h.quantity, "value_cents": h.value_cents,
+                                 "cost_cents": h.cost_basis_cents,
+                                 "avg_cost": round(h.cost_basis_cents / 100 / h.quantity, 4) if h.cost_basis_cents is not None else None})
+        return {"events": events, "avg": avg, "prices": [{"date": d, "price": p} for d, p in sorted(prices.items())], "income": income,
+                "realized_cents": sum(realized.values()), "accounts": sorted(accounts, key=lambda a: -a["value_cents"]), "daily": len(daily) >= 20}
+
     def day_change(self) -> dict[str, dict]:
         """Change since the previous day Conviction saw a price."""
         ids = {h.security_id for h in self.holdings}

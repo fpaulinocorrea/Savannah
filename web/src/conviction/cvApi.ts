@@ -55,6 +55,18 @@ export type PlanRow = {
   id: string; ticker: string; name: string; value_cents: number; price: number; target_pct: number; now_pct: number
   target_cents: number; buy_cents: number; shares: number | null; after_pct: number
 }
+export type TradeEvent = {
+  id: string; date: string; kind: 'buy' | 'sell' | 'transfer'; account: string; quantity: number; price: number
+  cents: number; fees_cents: number; shares_after: number; avg_cost_after: number | null; realized_cents: number | null
+}
+export type HoldingDetail = {
+  security: { id: string; ticker: string; name: string; kind: string; price: number | null }
+  position: Position | null; events: TradeEvent[]
+  avg: { date: string; shares: number; cost_cents: number; avg_cost: number | null }[]
+  prices: { date: string; price: number }[]; income: { date: string; cents: number }[]
+  realized_cents: number; daily: boolean
+  accounts: { account: string; quantity: number; value_cents: number; cost_cents: number | null; avg_cost: number | null }[]
+}
 export type Targets = { categories: Category[]; holdings: TargetRow[]; total_cents: number; plan: PlanRow[] }
 
 const q = (account: string) => (account ? `?account=${encodeURIComponent(account)}` : '')
@@ -63,6 +75,7 @@ export const cv = {
   status: () => request<CvStatus>('GET', '/conviction/status'),
   overview: (a: string) => request<Overview>('GET', `/conviction/overview${q(a)}`),
   holdings: (a: string) => request<{ holdings: Position[]; totals: Totals }>('GET', `/conviction/holdings${q(a)}`),
+  holding: (id: string, a: string) => request<HoldingDetail>('GET', `/conviction/holding/${encodeURIComponent(id)}${q(a)}`),
   dividends: (a: string) => request<Dividends>('GET', `/conviction/dividends${q(a)}`),
   growth: (a: string) => request<{ history: HistoryPoint[]; holdings: Position[]; totals: Totals }>('GET', `/conviction/growth${q(a)}`),
   transactions: (a: string) => request<{ transactions: CvTxn[] }>('GET', `/conviction/transactions${q(a)}`),

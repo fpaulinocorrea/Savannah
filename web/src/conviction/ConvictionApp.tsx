@@ -8,6 +8,7 @@ import { cv, type CvStatus } from './cvApi'
 import ConvictionMark from './ConvictionMark'
 import Dashboard from './Dashboard'
 import Holdings from './Holdings'
+import Holding from './Holding'
 import Analytics from './Analytics'
 import Calendar from './Calendar'
 import Transactions from './Transactions'
@@ -126,6 +127,7 @@ export default function ConvictionApp() {
             <Routes>
               <Route index element={<Dashboard key={tick + account} />} />
               <Route path="holdings" element={<Holdings key={tick + account} />} />
+              <Route path="holdings/:id" element={<Holding key={tick + account} />} />
               <Route path="analytics" element={<Analytics key={tick + account} />} />
               <Route path="calendar" element={<Calendar key={tick + account} />} />
               <Route path="transactions" element={<Transactions key={tick + account} />} />
