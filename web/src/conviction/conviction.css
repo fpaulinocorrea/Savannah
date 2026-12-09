@@ -405,3 +405,56 @@ html, body { overflow-x: clip; }
 .cv-goal-bar span { display: block; height: 100%; background: var(--invest); transform-origin: left; }
 .cv-event-sub { display: block; font-size: 12px; }
 .cv-legend-btn { font-weight: 400; }
+
+/* ---------- Principles and decisions ---------- */
+.cv-lede { max-width: 72ch; margin: -8px 0 0; }
+.cv-nav-badge { margin-left: auto; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--danger); color: var(--on-danger); font-size: 12px; font-weight: 700; display: inline-grid; place-items: center; }
+.cv-textarea { font: inherit; font-size: 15px; line-height: 1.5; padding: 10px 12px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--surface); color: var(--bark); resize: vertical; width: 100%; }
+.cv-textarea:focus-visible { outline: 2px solid var(--invest); outline-offset: 1px; }
+.cv-principles { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 20px; align-items: start; }
+.cv-principles-text { min-height: 360px; }
+.cv-rules { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.cv-rules li { display: grid; grid-template-columns: 28px 1fr; gap: 10px; align-items: start; }
+.cv-rules b, .cv-rule-pick b { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--invest-soft); color: var(--invest-ink); font-size: 13px; }
+.cv-rules span { white-space: pre-wrap; }
+.cv-versions { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.cv-versions li { display: flex; gap: 12px; align-items: baseline; justify-content: space-between; }
+.cv-old-version { border-top: 1px solid var(--line); padding-top: 12px; display: grid; gap: 12px; }
+@media (max-width: 900px) { .cv-principles { grid-template-columns: 1fr; } }
+
+.cv-fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: 8px; min-width: 0; }
+.cv-fieldset legend { font-size: 14px; padding: 0; margin-bottom: 8px; }
+.cv-locked { font-size: 17px; min-height: 36px; display: flex; align-items: center; }
+.cv-action-pick { display: flex; flex-wrap: wrap; gap: 6px; }
+.cv-action-pick label { border: 1px solid var(--line-strong); border-radius: var(--radius-sm); padding: 0 14px; min-height: 36px; display: inline-flex; align-items: center; font-size: 14px; font-weight: 600; cursor: pointer; color: var(--stone); }
+.cv-action-pick label.is-on { border-color: var(--invest); background: var(--invest-soft); color: var(--invest-ink); }
+.cv-action-pick label:has(input:focus-visible) { outline: 2px solid var(--invest); outline-offset: 1px; }
+.cv-action-pick input { position: absolute; opacity: 0; pointer-events: none; }
+.cv-rule-pick { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.cv-rule-pick label { display: grid; grid-template-columns: 20px 24px 1fr; gap: 10px; align-items: start; padding: 8px 10px; border-radius: var(--radius-sm); border: 1px solid var(--line); cursor: pointer; font-size: 14px; }
+.cv-rule-pick label.is-broken { border-color: var(--danger); background: var(--danger-soft); }
+.cv-rule-pick label.is-broken b { background: var(--danger); color: var(--on-danger); }
+.cv-rule-pick input { margin-top: 4px; }
+.cv-override-why > span:first-child { color: var(--danger); font-weight: 600; }
+
+.cv-decisions { display: grid; gap: 12px; }
+.cv-decision { border: 1px solid var(--line); border-left: 3px solid var(--invest); border-radius: var(--radius-sm); padding: 12px 14px; display: grid; gap: 8px; }
+.cv-decision.is-override { border-left-color: var(--danger); }
+.cv-decision header { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.cv-decision header .cv-row-actions { margin-left: auto; }
+.cv-dec-date { font-size: 13px; color: var(--stone); font-variant-numeric: tabular-nums; }
+.cv-dec-ticker { font-weight: 700; }
+.cv-dec-tags { display: inline-flex; gap: 6px; flex-wrap: wrap; }
+.cv-action { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; border-radius: 4px; padding: 2px 8px; background: var(--haze); color: var(--bark); }
+.cv-action-buy, .cv-action-add { background: var(--invest-soft); color: var(--invest-ink); }
+.cv-action-trim, .cv-action-sell { background: var(--gold-soft); color: var(--gold-ink); }
+.cv-flag { font-size: 12px; border: 1px solid var(--line-strong); border-radius: 4px; padding: 1px 7px; color: var(--stone); }
+.cv-flag-override { border-color: var(--danger); background: var(--danger); color: var(--on-danger); font-weight: 700; }
+.cv-dec-why { margin: 0; white-space: pre-wrap; }
+.cv-dec-override { margin: 0; font-size: 14px; background: var(--danger-soft); color: var(--danger); border-radius: var(--radius-sm); padding: 8px 10px; }
+.cv-dec-verdict { margin: 0; font-size: 14px; }
+.cv-decision footer { margin: 0; }
+.cv-needs { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.cv-needs li { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.cv-needs li > div { display: grid; gap: 2px; }
+.cv-needs li.is-overdue { border-color: var(--gold); background: var(--gold-soft); }

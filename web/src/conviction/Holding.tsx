@@ -4,6 +4,7 @@ import { ArrowLeft, Trash2 } from 'lucide-react'
 import { cv, pct, qty, tone, usd, type HoldingAccount, type HoldingDetail, type TradeEvent } from './cvApi'
 import { useCv } from './ConvictionApp'
 import { Failed, Head, Loading, Panel, Stat, Tabs, useLoad } from './Parts'
+import { HoldingDecisions } from './Decisions'
 
 type Range = '7d' | '1m' | '3m' | '6m' | 'ytd' | '1y' | '5y' | '10y' | 'all'
 const RANGES: { id: Range; label: string }[] = [
@@ -372,6 +373,7 @@ export default function Holding() {
           <div className="cv-pos-list">{data.accounts.map((a) => <PositionCard key={a.account} a={a} />)}</div>
         </Panel>
       )}
+      <HoldingDecisions securityId={s.id} ticker={s.ticker || s.name} />
       <Notes id={s.id} notes={data.notes} reload={reload} />
       <History d={data} price={price} />
     </div>

@@ -8,7 +8,7 @@ from pydantic import BaseModel
 from sqlmodel import Session, select
 
 from . import conviction as cv
-from . import conviction_prices, plaid
+from . import conviction_decisions, conviction_prices, plaid
 from .auth import require_login
 
 router = APIRouter(prefix="/api/conviction")
@@ -44,6 +44,7 @@ def status(db: Session = Depends(require_login)):
         "has_assets": bool(db.exec(select(cv.InvAsset)).first()),
         "syncing": cv.state["syncing"], "last_sync_at": cv.state["last_sync_at"], "last_error": cv.state["last_error"],
         "settings": cv.settings(db),
+        "decisions_overdue": sum(1 for g in conviction_decisions.needs_decision(db) if g["overdue"]),
     }
 
 

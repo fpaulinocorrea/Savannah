@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react'
 import { Link, NavLink, Navigate, Route, Routes, useLocation, useSearchParams } from 'react-router-dom'
 import {
-  CalendarDays, ChartPie, Crosshair, Gauge, LayoutGrid, List, RefreshCw, Scale, Settings as SettingsIcon, ArrowLeftRight,
+  CalendarDays, ChartPie, Crosshair, Gauge, LayoutGrid, List, NotebookPen, RefreshCw, Scale, ScrollText, Settings as SettingsIcon, ArrowLeftRight,
 } from 'lucide-react'
 import { ApiError } from '../api'
 import { cv, type CvStatus } from './cvApi'
@@ -14,6 +14,8 @@ import Calendar from './Calendar'
 import Transactions from './Transactions'
 import Goal from './Goal'
 import Targets from './Targets'
+import Decisions from './Decisions'
+import Principles from './Principles'
 import CvSettingsPage from './CvSettings'
 import './conviction.css'
 
@@ -33,6 +35,8 @@ const links = [
   { to: '/conviction/transactions', label: 'Transactions', icon: ArrowLeftRight, end: false },
   { to: '/conviction/goal', label: 'My goal', short: 'Goal', icon: Crosshair, end: false },
   { to: '/conviction/rebalance', label: 'Rebalancing', short: 'Rebalance', icon: Scale, end: false },
+  { to: '/conviction/decisions', label: 'Decisions', icon: NotebookPen, end: false, badge: true },
+  { to: '/conviction/principles', label: 'Principles', icon: ScrollText, end: false },
 ]
 
 function ago(iso: string | null) {
@@ -95,11 +99,12 @@ export default function ConvictionApp() {
       </header>
       <nav className="nav" aria-label="Conviction">
         <ul>
-          {links.map(({ to, label, short, icon: Icon, end }) => (
+          {links.map(({ to, label, short, icon: Icon, end, badge }) => (
             <li key={to}>
               <NavLink to={to + keep} end={end} className="nav-link" title={label}>
                 <Icon size={18} strokeWidth={1.8} aria-hidden="true" />
                 <span className="nav-long">{label}</span><span className="nav-short">{short ?? label}</span>
+                {badge && !!status?.decisions_overdue && <span className="cv-nav-badge" aria-label={`${status.decisions_overdue} trades need a decision`}>{status.decisions_overdue}</span>}
               </NavLink>
             </li>
           ))}
@@ -133,6 +138,8 @@ export default function ConvictionApp() {
               <Route path="transactions" element={<Transactions key={tick + account} />} />
               <Route path="goal" element={<Goal key={tick + account} />} />
               <Route path="rebalance" element={<Targets key={tick + account} />} />
+              <Route path="decisions" element={<Decisions key={tick} />} />
+              <Route path="principles" element={<Principles />} />
               <Route path="settings" element={<CvSettingsPage />} />
               <Route path="*" element={<Navigate to="/conviction" replace />} />
             </Routes>

@@ -11,6 +11,7 @@ export type CvStatus = {
   links: { item_id: string; institution: string; error: string; last_sync_at: string | null }[]
   accounts: CvAccount[]; has_assets: boolean
   syncing: boolean; last_sync_at: string | null; last_error: string; settings: CvSettings
+  decisions_overdue: number
 }
 export type Totals = {
   value_cents: number; invested_cents: number; cash_cents: number; unrealized_cents: number; unrealized_pct: number | null
@@ -76,6 +77,24 @@ export type HoldingAccount = {
   next_12m_cents: number; yield_on_cost_pct: number | null; received_cents: number; tax_pct: number
   gain_cents: number | null; gain_pct: number | null; profit_cents: number; profit_pct: number | null
 }
+export type PrinciplesVersion = { version: number | null; id: number | null; text: string; saved_at: string | null; rules: string[] }
+export type Principles = { current: PrinciplesVersion; history: { version: number; id: number; saved_at: string; rules: number }[] }
+export type DecisionAction = 'buy' | 'add' | 'trim' | 'sell' | 'hold' | 'pass'
+export type Decision = {
+  id: number; security_id: string; ticker: string; action: DecisionAction; decided_on: string; rationale: string; verdict: string
+  checks: { rule: number; ok: boolean; note: string }[]; principles_version: number | null; principles_id: number | null; rules: string[]
+  override: boolean; broken_rules: number[]; override_reason: string; source: 'manual' | 'consultation' | 'after_the_fact'
+  consultation_id: number | null; standing: boolean; ended_on: string | null; trades: string[]; created_at: string; updated_at: string
+}
+export type DecisionInput = {
+  security_id: string; ticker: string; action: DecisionAction; decided_on: string; rationale: string
+  broken_rules: number[]; override_reason: string; source: Decision['source']; standing: boolean; ended_on: string | null; trades: string[]
+}
+export type NeedsGroup = {
+  security_id: string; ticker: string; name: string; side: 'buy' | 'sell'; first: string; last: string; overdue: boolean
+  trades: { id: string; date: string; quantity: number; price: number; cents: number; account: string }[]
+}
+export type Decisions = { decisions: Decision[]; needs: NeedsGroup[]; overdue: number }
 export type Targets = { categories: Category[]; holdings: TargetRow[]; total_cents: number; plan: PlanRow[] }
 
 const q = (account: string) => (account ? `?account=${encodeURIComponent(account)}` : '')
@@ -106,6 +125,13 @@ export const cv = {
   changeCategory: (id: number, name: string, target_pct: number) => request('PUT', `/conviction/categories/${id}`, { name, target_pct }),
   deleteCategory: (id: number) => request('DELETE', `/conviction/categories/${id}`),
   categoriesByKind: () => request('POST', '/conviction/categories/by-kind'),
+  principles: () => request<Principles>('GET', '/conviction/principles'),
+  principlesVersion: (id: number) => request<PrinciplesVersion>('GET', `/conviction/principles/${id}`),
+  savePrinciples: (text: string) => request<Principles>('PUT', '/conviction/principles', { text }),
+  decisions: (security_id = '') => request<Decisions>('GET', `/conviction/decisions${security_id ? `?security_id=${encodeURIComponent(security_id)}` : ''}`),
+  addDecision: (d: DecisionInput) => request<{ id: number }>('POST', '/conviction/decisions', d),
+  changeDecision: (id: number, d: DecisionInput) => request<{ id: number }>('PUT', `/conviction/decisions/${id}`, d),
+  deleteDecision: (id: number) => request('DELETE', `/conviction/decisions/${id}`),
   setTarget: (security_id: string, category_id: number | null, target_pct: number) =>
     request('PUT', `/conviction/targets/${encodeURIComponent(security_id)}`, { category_id, target_pct }),
 }
