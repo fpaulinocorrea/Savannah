@@ -1,10 +1,10 @@
-import { useId, useMemo, useState, type FormEvent } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { useEffect, useId, useMemo, useState, type FormEvent } from 'react'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ArrowLeft, Trash2 } from 'lucide-react'
-import { cv, pct, qty, tone, usd, type HoldingAccount, type HoldingDetail, type TradeEvent } from './cvApi'
+import { cv, pct, qty, tone, usd, type Decision, type HoldingAccount, type HoldingDetail, type NewsMarker, type TradeEvent } from './cvApi'
 import { useCv } from './ConvictionApp'
 import { Failed, Head, Loading, Panel, Stat, Tabs, useLoad } from './Parts'
-import { HoldingDecisions } from './Decisions'
+import { ACTION_LABEL, HoldingDecisions } from './Decisions'
 import { HoldingNews } from './News'
 import { HoldingConsultations } from './Horoscope'
 
@@ -27,11 +27,19 @@ function rangeStart(range: Range, first: number, end: number) {
   return end - back[range] * DAY
 }
 
-type Hot = { kind: 'trade'; i: number } | { kind: 'day'; i: number } | null
+type Hot = { kind: 'trade' | 'day' | 'decision' | 'news'; i: number } | null
+export type Layer = 'trades' | 'decisions' | 'overrides' | 'important' | 'imminent'
+export const LAYERS: { id: Layer; label: string }[] = [
+  { id: 'trades', label: 'Buys & sales' }, { id: 'decisions', label: 'Decisions' }, { id: 'overrides', label: 'Overrides' },
+  { id: 'important', label: 'Important news' }, { id: 'imminent', label: 'Imminent threats' },
+]
+const diamond = (cx: number, cy: number, s = 7) => `M${cx},${cy - s}L${cx + s},${cy}L${cx},${cy + s}L${cx - s},${cy}Z`
 
-/** Daily price, every buy and sale as a dot on it, and your average cost as a step line. */
-function TradeChart({ d, range }: { d: HoldingDetail; range: Range }) {
+/** Daily price, every buy and sale as a dot on it, and your average cost as a step line.
+ *  Decisions, overrides and important news can be switched on as markers. */
+function TradeChart({ d, range, layers, decisions, news }: { d: HoldingDetail; range: Range; layers: Set<Layer>; decisions: Decision[]; news: NewsMarker[] }) {
   const id = useId()
+  const navigate = useNavigate()
   const [hot, setHot] = useState<Hot>(null)
   const end = Date.now()
   // All = the whole price history (up to 10 years), or back to your first trade if that is earlier
@@ -39,8 +47,16 @@ function TradeChart({ d, range }: { d: HoldingDetail; range: Range }) {
   const first = firsts.length ? Math.min(...firsts) : end - 365 * DAY
   const start = rangeStart(range, first, end)
   const inRange = (s: string) => t(s) >= start
-  const ev = d.events.filter((e) => inRange(e.date))
+  const ev = layers.has('trades') ? d.events.filter((e) => inRange(e.date)) : []
   const prices = d.prices.filter((p) => inRange(p.date))
+  const decs = decisions.filter((x) => inRange(x.decided_on) && (layers.has('decisions') || (x.override && layers.has('overrides'))))
+  const nws = news.filter((n) => inRange(n.date) && layers.has(n.importance === 'imminent_threat' ? 'imminent' : 'important'))
+  // where a decision sits: on the price line that day (or the last price before it)
+  const priceOn = (day: string) => {
+    let best: number | null = null
+    for (const p of d.prices) { if (p.date > day) break; best = p.price }
+    return best ?? d.prices[0]?.price ?? null
+  }
   // the average cost in force when the window opens, then each change after
   const before = [...d.avg].reverse().find((a) => !inRange(a.date))
   const avg = [...(before ? [{ ...before, date: new Date(start).toISOString().slice(0, 10) }] : []), ...d.avg.filter((a) => inRange(a.date))]
@@ -85,9 +101,11 @@ function TradeChart({ d, range }: { d: HoldingDetail; range: Range }) {
   const avgAt = (ms: number) => [...d.avg].reverse().find((a) => t(a.date) <= ms)?.avg_cost ?? null
   const ht = hot?.kind === 'trade' ? ev[hot.i] : null
   const hd = hot?.kind === 'day' ? prices[hot.i] : null
+  const hdec = hot?.kind === 'decision' ? decs[hot.i] : null
+  const hn = hot?.kind === 'news' ? nws[hot.i] : null
   const last = d.avg.length ? d.avg[d.avg.length - 1] : null
   const lastPrice = d.prices.length ? d.prices[d.prices.length - 1].price : null
-  const hx = ht ? x(t(ht.date)) : hd ? x(t(hd.date)) : null
+  const hx = ht ? x(t(ht.date)) : hd ? x(t(hd.date)) : hdec ? x(t(hdec.decided_on)) : hn ? x(t(hn.date)) : null
   return (
     <figure className="cv-chart cv-trade-chart">
       <div className="cv-trade-change">
@@ -103,9 +121,21 @@ function TradeChart({ d, range }: { d: HoldingDetail; range: Range }) {
         onMouseMove={(e) => {
           const b = (e.currentTarget as SVGSVGElement).getBoundingClientRect()
           const mx = ((e.clientX - b.left) / b.width) * W
-          let best = -1, dist = 10
-          ev.forEach((v, i) => { const dd = Math.abs(x(t(v.date)) - mx); if (dd < dist) { dist = dd; best = i } })
+          const my = ((e.clientY - b.top) / b.height) * H
+          const nearest = (xs: number[], within: number) => {
+            let best = -1, dist = within
+            xs.forEach((v, i) => { const dd = Math.abs(v - mx); if (dd < dist) { dist = dd; best = i } })
+            return best
+          }
+          // the news band along the bottom first, then trades, then decisions
+          if (my > H - B - 22) {
+            const ni = nearest(nws.map((n) => x(t(n.date))), 6)
+            if (ni >= 0) return setHot({ kind: 'news', i: ni })
+          }
+          const best = nearest(ev.map((v) => x(t(v.date))), 10)
           if (best >= 0) return setHot({ kind: 'trade', i: best })
+          const di = nearest(decs.map((v) => x(t(v.decided_on))), 10)
+          if (di >= 0) return setHot({ kind: 'decision', i: di })
           if (!prices.length) return setHot(null)
           let bi = 0, bd = Infinity
           prices.forEach((p, i) => { const dd = Math.abs(x(t(p.date)) - mx); if (dd < bd) { bd = dd; bi = i } })
@@ -130,9 +160,33 @@ function TradeChart({ d, range }: { d: HoldingDetail; range: Range }) {
         {pricePath && <path d={pricePath} className={d.daily ? 'cv-price-line is-daily' : 'cv-price-line'} />}
         {avgPath && <path d={avgPath} className="cv-avg-line" />}
         {pMax && d.daily && <text x={W - R} y={y(pMax.price) - 6} textAnchor="end" className="cv-axis-label">max {money(pMax.price)}</text>}
-        {pMin && d.daily && <text x={W - R} y={Math.min(H - B - 4, y(pMin.price) + 16)} textAnchor="end" className="cv-axis-label">min {money(pMin.price)}</text>}
+        {pMin && d.daily && <text x={W - R} y={Math.min(H - B - (nws.length ? 24 : 4), y(pMin.price) + 16)} textAnchor="end" className="cv-axis-label">min {money(pMin.price)}</text>}
         {hx !== null && <line x1={hx} x2={hx} y1={T} y2={H - B} className="cv-cursor" />}
         {hd && <circle cx={x(t(hd.date))} cy={y(hd.price)} r="4" className="cv-dot-day" />}
+        {nws.map((n, i) => (
+          <g key={n.id} className={`cv-news-tick is-${n.importance}${hn === n ? ' is-hot' : ''}`} tabIndex={0} role="link"
+            onFocus={() => setHot({ kind: 'news', i })} onBlur={() => setHot(null)}
+            onClick={() => window.open(n.url, '_blank', 'noopener,noreferrer')}
+            onKeyDown={(k) => { if (k.key === 'Enter') window.open(n.url, '_blank', 'noopener,noreferrer') }}>
+            <line x1={x(t(n.date))} x2={x(t(n.date))} y1={H - B - 14} y2={H - B} />
+            <circle cx={x(t(n.date))} cy={H - B - 16} r="3" />
+            <title>{`${n.importance === 'imminent_threat' ? 'Imminent threat' : 'Important'}: ${n.headline}`}</title>
+          </g>
+        ))}
+        {decs.map((dc, i) => {
+          const py = priceOn(dc.decided_on)
+          if (py === null) return null
+          const cx = x(t(dc.decided_on)), cy = y(py)
+          return (
+            <g key={dc.id} className={`cv-dec-mark${dc.override ? ' is-override' : ''}${hdec === dc ? ' is-hot' : ''}`} tabIndex={0} role="link"
+              onFocus={() => setHot({ kind: 'decision', i })} onBlur={() => setHot(null)}
+              onClick={() => navigate('/conviction/decisions')} onKeyDown={(k) => { if (k.key === 'Enter') navigate('/conviction/decisions') }}>
+              {dc.override && <circle cx={cx} cy={cy} r="11" className="cv-dec-ring" />}
+              <path d={diamond(cx, cy)} />
+              <title>{`${ACTION_LABEL[dc.action]} decision on ${dateLabel(dc.decided_on)}${dc.override ? ' (override)' : ''}`}</title>
+            </g>
+          )
+        })}
         {ev.map((e, i) => {
           const py = e.price || (e.avg_cost_after ?? null)
           if (!py) return null
@@ -156,6 +210,21 @@ function TradeChart({ d, range }: { d: HoldingDetail; range: Range }) {
             {ht.realized_cents != null && <span className={tone(ht.realized_cents)}>Realized {usd(ht.realized_cents, { sign: true })}</span>}
             <span>Average cost after: <b>{ht.avg_cost_after === null ? '—' : money(ht.avg_cost_after)}</b> on {qty(ht.shares_after)}</span>
           </>
+        ) : hdec ? (
+          <>
+            <b>{dateLabel(hdec.decided_on)}</b>
+            <span className="cv-dec-tags"><span className={`cv-action cv-action-${hdec.action}`}>{ACTION_LABEL[hdec.action]}</span>
+              {hdec.override && <span className="cv-flag cv-flag-override">Override</span>}</span>
+            <span className="cv-chart-text">{hdec.rationale}</span>
+            {hdec.override && <span className="cv-down">Broke rule {hdec.broken_rules.join(', ')}: {hdec.override_reason}</span>}
+          </>
+        ) : hn ? (
+          <>
+            <b>{dateLabel(hn.date)}</b>
+            <span className={`cv-flag ${hn.importance === 'imminent_threat' ? 'cv-flag-override' : 'cv-flag-important'}`}>{hn.importance === 'imminent_threat' ? 'Imminent threat' : 'Important'}</span>
+            <a className="cv-chart-text" href={hn.url} target="_blank" rel="noreferrer noopener">{hn.headline}</a>
+            <span className="muted">{hn.source}</span>
+          </>
         ) : hd ? (
           <>
             <b>{dateLabel(hd.date)}</b>
@@ -166,9 +235,16 @@ function TradeChart({ d, range }: { d: HoldingDetail; range: Range }) {
           <>
             <span className="cv-key"><i className="cv-key-price" />Price{lastPrice ? ` ${money(lastPrice)}` : ''}</span>
             <span className="cv-key"><i className="cv-key-avg" />Your average cost{last?.avg_cost ? ` ${money(last.avg_cost)}` : ''}</span>
-            <span className="cv-key"><i className="cv-key-buy" />Buy</span>
-            <span className="cv-key"><i className="cv-key-sell" />Sale</span>
-            <span className="cv-key"><i className="cv-key-move" />Moved between accounts</span>
+            {layers.has('trades') && <>
+              <span className="cv-key"><i className="cv-key-buy" />Buy</span>
+              <span className="cv-key"><i className="cv-key-sell" />Sale</span>
+              <span className="cv-key"><i className="cv-key-move" />Moved between accounts</span>
+            </>}
+            {layers.has('decisions') && <span className="cv-key"><i className="cv-key-dec" />Decision</span>}
+            {(layers.has('decisions') || layers.has('overrides')) && decs.some((x) => x.override) && <span className="cv-key"><i className="cv-key-override" />Override</span>}
+            {layers.has('important') && <span className="cv-key"><i className="cv-key-imp" />Important news</span>}
+            {layers.has('imminent') && <span className="cv-key"><i className="cv-key-threat" />Imminent threat</span>}
+            {(decs.length > 0 || nws.length > 0) && <span className="muted">Point at a marker for details</span>}
           </>
         )}
       </figcaption>
@@ -325,6 +401,19 @@ export default function Holding() {
   const { account } = useCv()
   const [range, setRange] = useState<Range>('1y')
   const { data, error, reload } = useLoad(() => cv.holding(id, account), [id, account])
+  // Every chart opens with buys and sales only; the rest are switched on by hand.
+  const [layers, setLayers] = useState<Set<Layer>>(() => new Set(['trades']))
+  const [marks, setMarks] = useState<{ decisions: Decision[]; news: NewsMarker[] }>({ decisions: [], news: [] })
+  const tk = data?.security.ticker?.toUpperCase() ?? ''
+  useEffect(() => {
+    if (!data) return
+    let live = true
+    Promise.all([cv.decisions(id).then((r) => r.decisions).catch(() => [] as Decision[]),
+      tk ? cv.newsMarkers(tk).then((r) => r.markers).catch(() => [] as NewsMarker[]) : Promise.resolve([] as NewsMarker[])])
+      .then(([decisions, news]) => live && setMarks({ decisions, news }))
+    return () => { live = false }
+  }, [id, tk, data])
+  const toggle = (l: Layer) => setLayers((s) => { const n = new Set(s); if (n.has(l)) n.delete(l); else n.add(l); return n })
   if (error) return <Failed error={error} retry={reload} />
   if (!data) return <Loading rows={5} />
   const s = data.security, p = data.position
@@ -362,7 +451,18 @@ export default function Holding() {
           {RANGES.map((r) => <button key={r.id} className={range === r.id ? 'is-on' : ''} onClick={() => setRange(r.id)}>{r.label}</button>)}
         </div>
       }>
-        <TradeChart d={data} range={range} />
+        <div className="cv-chips cv-layer-chips" role="group" aria-label="Show on the chart">
+          {LAYERS.map((l) => {
+            const n = l.id === 'decisions' ? marks.decisions.length : l.id === 'overrides' ? marks.decisions.filter((x) => x.override).length
+              : l.id === 'important' ? marks.news.filter((x) => x.importance === 'important').length : l.id === 'imminent' ? marks.news.filter((x) => x.importance === 'imminent_threat').length : null
+            return (
+              <button key={l.id} aria-pressed={layers.has(l.id)} className={`${layers.has(l.id) ? 'is-on' : ''} cv-layer-${l.id}`} onClick={() => toggle(l.id)}>
+                <i aria-hidden="true" />{l.label}{n !== null ? ` (${n})` : ''}
+              </button>
+            )
+          })}
+        </div>
+        <TradeChart d={data} range={range} layers={layers} decisions={marks.decisions} news={marks.news} />
         <p className="cv-note muted">
           {data.daily
             ? 'Daily closing prices from Yahoo Finance, up to 10 years back (Coinbase for crypto Yahoo lacks). '

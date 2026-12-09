@@ -123,6 +123,7 @@ export type NewsStatus = {
   tickers: { ticker: string; held: boolean; watch: boolean; watch_source: string; since: string | null; coin: boolean }[]
 }
 export type NewsList = { items: NewsItem[]; more: boolean; counts: Record<string, number>; status: NewsStatus }
+export type NewsMarker = { id: number; date: string; importance: 'important' | 'imminent_threat'; sentiment: Sentiment | ''; headline: string; source: string; url: string }
 export type NewsFilter = { ticker?: string; importance?: string; sentiment?: string; q?: string; before?: string; limit?: number }
 export type Targets = { categories: Category[]; holdings: TargetRow[]; total_cents: number; plan: PlanRow[] }
 
@@ -162,6 +163,7 @@ export const cv = {
   changeDecision: (id: number, d: DecisionInput) => request<{ id: number }>('PUT', `/conviction/decisions/${id}`, d),
   deleteDecision: (id: number) => request('DELETE', `/conviction/decisions/${id}`),
   news: (f: NewsFilter) => request<NewsList>('GET', `/conviction/news?${new URLSearchParams(Object.entries(f).filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => [k, String(v)])).toString()}`),
+  newsMarkers: (ticker: string) => request<{ markers: NewsMarker[] }>('GET', `/conviction/news/markers?ticker=${encodeURIComponent(ticker)}`),
   relabel: (id: number, body: { sentiment?: Sentiment; importance?: Importance }) => request<NewsItem>('PATCH', `/conviction/news/${id}`, body),
   watch: (ticker: string) => request<NewsStatus>('POST', '/conviction/news/watchlist', { ticker }),
   unwatch: (ticker: string) => request<NewsStatus>('DELETE', `/conviction/news/watchlist/${encodeURIComponent(ticker)}`),

@@ -668,6 +668,16 @@ def news_status(db: Session) -> dict:
     }
 
 
+@router.get("/news/markers")
+def markers(ticker: str, db: Session = Depends(require_login)):
+    """Every important and imminent-threat item for one ticker, for the holding chart (dates in New York time)."""
+    rows = db.exec(select(InvNews).where(InvNews.ticker == ticker.upper(), col(InvNews.importance).in_(["important", "imminent_threat"]))
+                   .order_by(InvNews.published_at)).all()
+    utc = lambda d: d if d.tzinfo else d.replace(tzinfo=timezone.utc)  # noqa: E731
+    return {"markers": [{"id": i.id, "date": utc(i.published_at).astimezone(NY).date().isoformat(), "importance": i.importance,
+                         "sentiment": i.sentiment, "headline": i.headline, "source": i.source, "url": i.url} for i in rows]}
+
+
 class LabelBody(BaseModel):
     sentiment: str | None = None
     importance: str | None = None

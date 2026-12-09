@@ -546,3 +546,24 @@ html, body { overflow-x: clip; }
 .cv-vis-legend i { display: inline-block; width: 16px; height: 0; border-top: 2px solid var(--invest); margin-right: 6px; vertical-align: middle; }
 .cv-vis-legend .cv-vis-key-cost { border-top: 2px dashed var(--stone); }
 .cv-ticker-field { max-width: 200px; }
+
+/* ---------- Chart markers: decisions, overrides, news ---------- */
+.cv-layer-chips button { display: inline-flex; align-items: center; gap: 6px; }
+.cv-layer-chips i { width: 10px; height: 10px; display: inline-block; }
+.cv-layer-trades i { background: var(--cv-up); border-radius: 50%; }
+.cv-layer-decisions i, .cv-key i.cv-key-dec { background: var(--invest); transform: rotate(45deg); border-radius: 1px; width: 9px; height: 9px; }
+.cv-layer-overrides i, .cv-key i.cv-key-override { border: 2px solid var(--danger); border-radius: 50%; background: none; }
+.cv-layer-important i, .cv-key i.cv-key-imp { background: var(--gold); width: 3px; height: 12px; border-radius: 1px; }
+.cv-layer-imminent i, .cv-key i.cv-key-threat { background: var(--danger); width: 3px; height: 12px; border-radius: 1px; }
+.cv-dec-mark { cursor: pointer; outline: none; }
+.cv-dec-mark path { fill: var(--invest); stroke: var(--surface); stroke-width: 1.5; }
+.cv-dec-ring { fill: none; stroke: var(--danger); stroke-width: 2.5; }
+.cv-dec-mark.is-hot path, .cv-dec-mark:focus-visible path { stroke: var(--bark); stroke-width: 2.5; }
+.cv-news-tick { cursor: pointer; outline: none; }
+.cv-news-tick line { stroke-width: 2; }
+.cv-news-tick.is-important line, .cv-news-tick.is-important circle { stroke: var(--gold); fill: var(--gold); }
+.cv-news-tick.is-imminent_threat line, .cv-news-tick.is-imminent_threat circle { stroke: var(--danger); fill: var(--danger); }
+.cv-news-tick.is-hot circle, .cv-news-tick:focus-visible circle { r: 5; stroke: var(--bark); }
+.cv-flag-important { border-color: var(--gold); background: var(--gold-soft); color: var(--gold-ink); font-weight: 600; }
+.cv-chart-text { max-width: 60ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+a.cv-chart-text { color: var(--bark); }
