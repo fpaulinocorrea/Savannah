@@ -70,7 +70,7 @@ export function Donut({ rows, total, label }: { rows: Slice[]; total: number; la
             return el
           })}
         </g>
-        <text x="90" y="86" textAnchor="middle" className="cv-donut-big">{h ? `${((h.cents / sum) * 100).toFixed(1)}%` : compact(total)}</text>
+        <text x="90" y="86" textAnchor="middle" className={`cv-donut-big${h ? '' : ' cv-usd-svg'}`}>{h ? `${((h.cents / sum) * 100).toFixed(1)}%` : compact(total)}</text>
         <text x="90" y="106" textAnchor="middle" className="cv-donut-small">{h ? h.label.slice(0, 18) : 'total'}</text>
       </svg>
       <ul className="cv-legend">

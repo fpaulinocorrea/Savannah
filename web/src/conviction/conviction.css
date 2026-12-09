@@ -568,4 +568,10 @@ html, body { overflow-x: clip; }
 .cv-flag-important { border-color: var(--gold); background: var(--gold-soft); color: var(--gold-ink); font-weight: 600; }
 .cv-chart-text { max-width: 60ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 a.cv-chart-text { color: var(--bark); }
-.cv-pct-btn[aria-pressed="true"] { color: var(--invest-ink); }
+
+/* hide dollars, keep percentages (hideDollars.ts marks the dollar amounts) */
+::highlight(cv-usd) { color: transparent; text-shadow: 0 0 9px var(--ink, #1f1f1f); }
+/* SVG text is out of the highlight's reach: chart labels that hold dollars carry .cv-usd-svg */
+[data-cv-hide-usd] .cv .cv-usd-svg { filter: blur(6px); }
+.cv-usd-btn { position: relative; }
+.cv-usd-btn.is-off::after { content: ""; position: absolute; left: 7px; right: 7px; top: 50%; height: 1.5px; background: currentColor; transform: rotate(-45deg); }

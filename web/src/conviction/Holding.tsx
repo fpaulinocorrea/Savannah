@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ArrowLeft, Trash2 } from 'lucide-react'
 import { cv, pct, qty, tone, usd, type Decision, type HoldingAccount, type HoldingDetail, type NewsMarker, type TradeEvent } from './cvApi'
 import { useCv } from './ConvictionApp'
-import { Failed, GainCell, gainPair, Head, Loading, Panel, Stat, Tabs, useLoad, usePctGains } from './Parts'
+import { Failed, Head, Loading, Panel, Stat, Tabs, useLoad } from './Parts'
 import { ACTION_LABEL, HoldingDecisions } from './Decisions'
 import { HoldingNews } from './News'
 import { HoldingConsultations } from './Horoscope'
@@ -41,7 +41,6 @@ function TradeChart({ d, range, layers, decisions, news }: { d: HoldingDetail; r
   const id = useId()
   const navigate = useNavigate()
   const [hot, setHot] = useState<Hot>(null)
-  const [showPct] = usePctGains()
   const end = Date.now()
   // All = the whole price history (up to 10 years), or back to your first trade if that is earlier
   const firsts = [d.events[0]?.date, d.prices[0]?.date].filter(Boolean).map((s) => t(s as string))
@@ -112,7 +111,7 @@ function TradeChart({ d, range, layers, decisions, news }: { d: HoldingDetail; r
       <div className="cv-trade-change">
         {change !== null && (
           <span className={tone(change)}>
-            {(() => { const [m, s2] = gainPair(Math.round(change * 100), changePct, showPct, { whole: false }); return s2 ? `${m} (${s2})` : m })()}
+            {usd(Math.round(change * 100), { sign: true, whole: false })} ({pct(changePct, true)})
           </span>
         )}
         <span className="muted">{dateLabel(new Date(Math.max(start, t(prices[0]?.date ?? '')) || start).toISOString().slice(0, 10))} – today</span>
@@ -151,7 +150,7 @@ function TradeChart({ d, range, layers, decisions, news }: { d: HoldingDetail; r
         {yTicks.map((v) => (
           <g key={v}>
             <line x1={L} x2={W - R} y1={y(v)} y2={y(v)} className="cv-grid" />
-            <text x={L - 8} y={y(v) + 4} textAnchor="end" className="cv-axis-label">{v >= 1000 ? `$${Math.round(v).toLocaleString()}` : `$${v.toFixed(v < 10 ? 2 : 0)}`}</text>
+            <text x={L - 8} y={y(v) + 4} textAnchor="end" className="cv-axis-label cv-usd-svg">{v >= 1000 ? `$${Math.round(v).toLocaleString()}` : `$${v.toFixed(v < 10 ? 2 : 0)}`}</text>
           </g>
         ))}
         {ticks.map((k) => (
@@ -160,8 +159,8 @@ function TradeChart({ d, range, layers, decisions, news }: { d: HoldingDetail; r
         {pricePath && prices.length > 1 && <path d={`${pricePath}L${x(t(prices[prices.length - 1].date)).toFixed(1)},${H - B}L${x(t(prices[0].date)).toFixed(1)},${H - B}Z`} fill={`url(#${id})`} />}
         {pricePath && <path d={pricePath} className={d.daily ? 'cv-price-line is-daily' : 'cv-price-line'} />}
         {avgPath && <path d={avgPath} className="cv-avg-line" />}
-        {pMax && d.daily && <text x={W - R} y={y(pMax.price) - 6} textAnchor="end" className="cv-axis-label">max {money(pMax.price)}</text>}
-        {pMin && d.daily && <text x={W - R} y={Math.min(H - B - (nws.length ? 24 : 4), y(pMin.price) + 16)} textAnchor="end" className="cv-axis-label">min {money(pMin.price)}</text>}
+        {pMax && d.daily && <text x={W - R} y={y(pMax.price) - 6} textAnchor="end" className="cv-axis-label cv-usd-svg">max {money(pMax.price)}</text>}
+        {pMin && d.daily && <text x={W - R} y={Math.min(H - B - (nws.length ? 24 : 4), y(pMin.price) + 16)} textAnchor="end" className="cv-axis-label cv-usd-svg">min {money(pMin.price)}</text>}
         {hx !== null && <line x1={hx} x2={hx} y1={T} y2={H - B} className="cv-cursor" />}
         {hd && <circle cx={x(t(hd.date))} cy={y(hd.price)} r="4" className="cv-dot-day" />}
         {nws.map((n, i) => (
@@ -256,8 +255,6 @@ function TradeChart({ d, range, layers, decisions, news }: { d: HoldingDetail; r
 /** Snowball's "My positions" card, one per account holding it. */
 function PositionCard({ a }: { a: HoldingAccount }) {
   const row = (label: string, value: React.ReactNode, cls = '') => <div className="cv-pos-row"><dt>{label}</dt><dd className={cls}>{value}</dd></div>
-  const [showPct] = usePctGains()
-  const both = (cents: number, p: number | null) => { const [m, s] = gainPair(cents, p, showPct, { whole: false }); return <>{m}{s && <> <small>({s})</small></>}</> }
   return (
     <section className="cv-pos-card" aria-label={a.account}>
       <h3>{a.account}</h3>
@@ -279,8 +276,8 @@ function PositionCard({ a }: { a: HoldingAccount }) {
         </dl>
         <dl>
           <dt className="cv-pos-head">Returns</dt><dd />
-          {row('Total profit', both(a.profit_cents, a.profit_pct), tone(a.profit_cents))}
-          {row('Capital gain', a.gain_cents === null ? '—' : both(a.gain_cents, a.gain_pct), tone(a.gain_cents))}
+          {row('Total profit', <>{usd(a.profit_cents, { sign: true, whole: false })} <small>({pct(a.profit_pct, true)})</small></>, tone(a.profit_cents))}
+          {row('Capital gain', a.gain_cents === null ? '—' : <>{usd(a.gain_cents, { sign: true, whole: false })} <small>({pct(a.gain_pct, true)})</small></>, tone(a.gain_cents))}
         </dl>
       </div>
     </section>
@@ -362,7 +359,7 @@ function History({ d, price }: { d: HoldingDetail; price: number }) {
                       <td className="num">{e.price && e.kind !== 'transfer' ? money(e.price) : ''}</td>
                       <td className="num">{e.kind === 'transfer' ? '' : usd(e.fees_cents || 0, { whole: false })}</td>
                       <td className="num">{e.kind === 'transfer' ? '' : usd(-e.cents, { whole: false, sign: true })}</td>
-                      <td className={`num ${tone(lp)}`}>{lp == null ? '' : <GainCell cents={lp} pct={base ? (lp / base) * 100 : null} whole={false} />}</td>
+                      <td className={`num ${tone(lp)}`}>{lp == null ? '' : <>{usd(lp, { sign: true, whole: false })}{base ? <small>{pct((lp / base) * 100, true)}</small> : null}</>}</td>
                       <td className="num">{e.avg_cost_after === null ? '—' : money(e.avg_cost_after)}</td>
                       <td className="cv-note-cell" title={e.note}>{e.note}</td>
                     </tr>
@@ -403,7 +400,6 @@ export default function Holding() {
   const { id = '' } = useParams()
   const { account } = useCv()
   const [range, setRange] = useState<Range>('1y')
-  const [showPct] = usePctGains()
   const { data, error, reload } = useLoad(() => cv.holding(id, account), [id, account])
   // Every chart opens with buys and sales only; the rest are switched on by hand.
   const [layers, setLayers] = useState<Set<Layer>>(() => new Set(['trades']))
@@ -425,7 +421,6 @@ export default function Holding() {
   const ours = data.avg.length ? data.avg[data.avg.length - 1].avg_cost : null
   const differs = p?.avg_cost && ours && Math.abs(ours - p.avg_cost) / p.avg_cost > 0.005
   const profit = (p?.gain_cents ?? 0) + data.realized_cents + received
-  const profitPct = p?.profit_pct ?? null
   const price = p?.price || (data.prices.length ? data.prices[data.prices.length - 1].price : 0)
   const dv = data.dividends
   const day = p?.day_change_pct ?? null
@@ -446,10 +441,10 @@ export default function Holding() {
         <Stat label="Value" value={p ? usd(p.value_cents) : usd(0)} sub={p ? `${qty(p.quantity)} at ${money(p.price)}` : 'Not held now'} />
         <Stat label="Average cost" value={p?.avg_cost ? money(p.avg_cost) : ours ? money(ours) : '—'}
           sub={p?.has_cost ? `${usd(p.cost_cents)} invested` : undefined} />
-        <Stat label="Capital gain" value={<span className={tone(p?.gain_cents)}>{p?.gain_cents == null ? '—' : gainPair(p.gain_cents, p.gain_pct, showPct)[0]}</span>}
-          sub={p?.gain_cents == null ? (p ? pct(p.gain_pct, true) : undefined) : gainPair(p.gain_cents, p.gain_pct, showPct)[1] || undefined} subTone={tone(p?.gain_pct)} />
-        <Stat label="Total profit" value={<span className={tone(profit)}>{showPct && profitPct !== null ? pct(profitPct, true) : usd(profit, { sign: true })}</span>}
-          sub={`${showPct && profitPct !== null ? `${usd(profit, { sign: true })} · ` : ''}${data.realized_cents ? `${usd(data.realized_cents, { sign: true })} from sales · ` : ''}${usd(received)} dividends`} />
+        <Stat label="Capital gain" value={<span className={tone(p?.gain_cents)}>{p?.gain_cents == null ? '—' : usd(p.gain_cents, { sign: true })}</span>}
+          sub={p ? pct(p.gain_pct, true) : undefined} subTone={tone(p?.gain_pct)} />
+        <Stat label="Total profit" value={<span className={tone(profit)}>{usd(profit, { sign: true })}</span>}
+          sub={`${p?.profit_pct != null ? `${pct(p.profit_pct, true)} · ` : ''}${data.realized_cents ? `${usd(data.realized_cents, { sign: true })} from sales · ` : ''}${usd(received)} dividends`} />
       </div>
       <Panel title="Price history" action={
         <div className="cv-chips" role="group" aria-label="Period">
