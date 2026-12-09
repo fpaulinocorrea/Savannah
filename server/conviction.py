@@ -184,6 +184,17 @@ def _cents(v) -> int | None:
     return round(float(v) * 100) if isinstance(v, (int, float)) else None
 
 
+def _usd_cash(db: Session) -> "InvSecurity":
+    """The US dollar as a holding: the one Plaid already sends for brokerage cash, or Conviction's own."""
+    for s in db.exec(select(InvSecurity).where(InvSecurity.is_cash == True)).all():  # noqa: E712
+        if s.ticker == "CUR:USD":
+            return s
+    s = db.get(InvSecurity, "cash:USD") or InvSecurity(id="cash:USD", ticker="CUR:USD", name="U S Dollar", type="cash", is_cash=True, price=1.0)
+    db.add(s)
+    db.flush()
+    return s
+
+
 async def _sync_link(db: Session, link: InvLink, client_id: str, secret: str) -> None:
     data = await plaid.call(client_id, secret, "/investments/holdings/get", {"access_token": link.access_token})
     today = date.today()
@@ -217,6 +228,15 @@ async def _sync_link(db: Session, link: InvLink, client_id: str, secret: str) ->
             value_cents=round(float(h.get("institution_value") or 0) * 100), cost_basis_cents=_cents(h.get("cost_basis")),
         ))
         prices[h["security_id"]] = price
+    # Cash-only accounts at an investment institution (Wealthfront's cash account, a brokerage sweep account)
+    # report a balance but no holdings: count the balance as cash, so it's part of what you have.
+    with_holdings = {h["account_id"] for h in data.get("holdings", [])}
+    for a in data.get("accounts", []):
+        bal = (a.get("balances") or {}).get("current")
+        if a.get("type") == "depository" and a["account_id"] not in with_holdings and isinstance(bal, (int, float)) and bal:
+            cents = round(bal * 100)
+            db.add(InvHolding(account_id=a["account_id"], security_id=_usd_cash(db).id, quantity=bal, price=1.0,
+                              value_cents=cents, cost_basis_cents=cents))
     for sid, price in prices.items():
         row = db.exec(select(InvPrice).where(InvPrice.security_id == sid, InvPrice.day == today)).first() or InvPrice(security_id=sid, day=today)
         row.price = price
@@ -296,6 +316,12 @@ async def sync_all() -> None:
                     await conviction_snowball.crypto_prices(db)
                 except Exception:
                     log.exception("crypto prices")
+                try:  # stocks at Yahoo's live quote, not Plaid's snapshot from earlier in the day
+                    from . import conviction_prices
+
+                    await conviction_prices.live_quotes(db)
+                except Exception:
+                    log.exception("live quotes")
                 take_snapshot(db)
                 try:  # 10 years of daily closes for every symbol (only the missing days are fetched)
                     from . import conviction_prices
@@ -320,6 +346,41 @@ async def watcher() -> None:
         except Exception:
             log.exception("investments watcher")
         await asyncio.sleep(SYNC_EVERY_HOURS * 3600)
+
+
+def _market_hours(now: datetime | None = None) -> bool:
+    """Weekdays from a little before the New York open to a little after the close (holidays aren't known)."""
+    from zoneinfo import ZoneInfo
+
+    ny = (now or datetime.now(timezone.utc)).astimezone(ZoneInfo("America/New_York"))
+    return ny.weekday() < 5 and (9, 25) <= (ny.hour, ny.minute) <= (16, 15)
+
+
+async def refresh_quotes() -> None:
+    """Live prices for stocks and coins, between the Plaid syncs. Skipped while a sync is rewriting holdings."""
+    if _lock.locked():
+        return
+    async with _lock:
+        with Session(engine) as db:
+            from . import conviction_prices, conviction_snowball
+
+            try:
+                await conviction_snowball.crypto_prices(db)
+            except Exception:
+                log.exception("crypto prices")
+            await conviction_prices.live_quotes(db)
+            take_snapshot(db)
+
+
+async def quotes_watcher() -> None:
+    """Every 5 minutes while the market is open, every hour otherwise (coins trade all the time)."""
+    await asyncio.sleep(90)
+    while True:
+        try:
+            await refresh_quotes()
+        except Exception:
+            log.exception("quotes watcher")
+        await asyncio.sleep(300 if _market_hours() else 3600)
 
 
 # ---------- the numbers ----------
