@@ -489,3 +489,60 @@ html, body { overflow-x: clip; }
 .cv-watch-list .cv-icon-btn { width: 28px; height: 28px; }
 .cv-watch .cv-inline-add { display: flex; gap: 8px; flex-wrap: wrap; }
 .cv-watch .cv-inline-add input { flex: 1; min-width: 120px; }
+
+/* ---------- Horoscope (Buffet) ---------- */
+.cv-horoscope { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 20px; align-items: start; }
+@media (max-width: 900px) { .cv-horoscope { grid-template-columns: 1fr; } .cv-consults { order: 2; } }
+.cv-consults { padding: 8px; gap: 0; }
+.cv-consults ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.cv-consults a { display: grid; gap: 2px; padding: 8px 10px; border-radius: var(--radius-sm); color: var(--bark); text-decoration: none; font-size: 14px; }
+.cv-consults a:hover { background: var(--haze); }
+.cv-consults a.is-on { background: var(--invest-soft); color: var(--invest-ink); }
+.cv-chat { gap: 12px; }
+.cv-msgs { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; }
+.cv-msg { display: grid; gap: 8px; max-width: 72ch; }
+.cv-msg-user { justify-self: end; background: var(--invest-soft); color: var(--bark); border-radius: 14px 14px 4px 14px; padding: 10px 14px; }
+.cv-msg-assistant { border-left: 3px solid var(--invest); padding: 2px 0 2px 14px; }
+.cv-msg-who { font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--invest-ink); }
+.cv-msg-busy .muted { animation: cv-pulse 1.4s ease-in-out infinite; }
+@keyframes cv-pulse { 50% { opacity: .45; } }
+@media (prefers-reduced-motion: reduce) { .cv-msg-busy .muted { animation: none; } }
+.cv-msg-steps { margin: 0; }
+.cv-prose p { margin: 0 0 8px; line-height: 1.55; }
+.cv-prose p:last-child { margin-bottom: 0; }
+.cv-prose ul { margin: 0 0 8px; padding-left: 20px; display: grid; gap: 4px; }
+.cv-composer { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: end; border-top: 1px solid var(--line); padding-top: 12px; }
+.cv-composer textarea { font: inherit; font-size: 15px; padding: 10px 12px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--surface); color: var(--bark); resize: vertical; min-height: 44px; }
+.cv-composer textarea:focus-visible { outline: 2px solid var(--invest); outline-offset: 1px; }
+.cv-composer .error { grid-column: 1 / -1; }
+.cv-chat-draft { border-top: 1px solid var(--line); padding-top: 12px; display: grid; gap: 10px; }
+.cv-chat-draft h3 { font-size: 16px; margin: 0; }
+.cv-chat-draft > .btn { justify-self: start; }
+
+.cv-visual { margin: 0; border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 12px; display: grid; gap: 10px; background: var(--surface); }
+.cv-visual figcaption { font-size: 13px; font-weight: 600; color: var(--stone); }
+.cv-visual svg { width: 100%; height: auto; display: block; }
+.cv-vis-checks { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.cv-vis-checks li { display: grid; grid-template-columns: 22px 1fr; gap: 8px; align-items: start; font-size: 14px; }
+.cv-vis-checks small { display: block; color: var(--stone); }
+.cv-vis-mark { width: 22px; height: 22px; border-radius: 50%; display: inline-grid; place-items: center; }
+.cv-vis-checks .is-ok .cv-vis-mark { background: var(--cv-up); color: #fff; }
+.cv-vis-checks .is-broken .cv-vis-mark { background: var(--danger); color: var(--on-danger); }
+.cv-vis-checks .is-broken b { color: var(--danger); }
+.cv-vis-weight { display: grid; gap: 8px; }
+.cv-vis-wrow { display: grid; grid-template-columns: 64px 1fr 64px; gap: 8px; align-items: center; font-size: 13px; }
+.cv-vis-wrow b { text-align: right; font-variant-numeric: tabular-nums; }
+.cv-vis-track { height: 12px; background: var(--haze); border-radius: 6px; overflow: hidden; }
+.cv-vis-track i { display: block; height: 100%; border-radius: 6px; }
+.cv-vis-track i.is-now { background: var(--viz-muted); }
+.cv-vis-track i.is-after { background: var(--invest); }
+.cv-vis-track i.is-over { background: var(--danger); }
+.cv-vis-limit { font-size: 12px; color: var(--stone); padding-left: 72px; }
+.cv-vis-line { fill: none; stroke: var(--invest); stroke-width: 2; }
+.cv-vis-cost { stroke: var(--stone); stroke-width: 1.5; stroke-dasharray: 5 4; }
+.cv-vis-dot-up { fill: var(--cv-up); }
+.cv-vis-dot-down { fill: var(--cv-down); }
+.cv-vis-legend { display: flex; gap: 16px; flex-wrap: wrap; color: var(--stone); }
+.cv-vis-legend i { display: inline-block; width: 16px; height: 0; border-top: 2px solid var(--invest); margin-right: 6px; vertical-align: middle; }
+.cv-vis-legend .cv-vis-key-cost { border-top: 2px dashed var(--stone); }
+.cv-ticker-field { max-width: 200px; }

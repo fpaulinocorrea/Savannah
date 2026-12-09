@@ -6,6 +6,7 @@ import { useCv } from './ConvictionApp'
 import { Failed, Head, Loading, Panel, Stat, Tabs, useLoad } from './Parts'
 import { HoldingDecisions } from './Decisions'
 import { HoldingNews } from './News'
+import { HoldingConsultations } from './Horoscope'
 
 type Range = '7d' | '1m' | '3m' | '6m' | 'ytd' | '1y' | '5y' | '10y' | 'all'
 const RANGES: { id: Range; label: string }[] = [
@@ -374,6 +375,7 @@ export default function Holding() {
           <div className="cv-pos-list">{data.accounts.map((a) => <PositionCard key={a.account} a={a} />)}</div>
         </Panel>
       )}
+      {s.ticker && <HoldingConsultations ticker={s.ticker.toUpperCase()} />}
       <HoldingDecisions securityId={s.id} ticker={s.ticker || s.name} />
       {s.ticker && <HoldingNews ticker={s.ticker.toUpperCase()} />}
       <Notes id={s.id} notes={data.notes} reload={reload} />

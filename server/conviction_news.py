@@ -638,7 +638,8 @@ def list_news(ticker: str = "", importance: str = "", sentiment: str = "", q: st
     if q:
         query = query.where(col(InvNews.headline).ilike(f"%{q}%"))
     if before:
-        query = query.where(InvNews.published_at < datetime.fromisoformat(before))
+        b = datetime.fromisoformat(before)
+        query = query.where(InvNews.published_at < (b if b.tzinfo else b.replace(tzinfo=timezone.utc)))
     rows = db.exec(query.order_by(InvNews.published_at.desc(), InvNews.id.desc()).limit(min(limit, 200) + 1)).all()
     cq = select(InvNews.importance, func.count()).group_by(InvNews.importance)
     if ticker:

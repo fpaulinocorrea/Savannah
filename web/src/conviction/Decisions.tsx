@@ -21,15 +21,17 @@ type Prefill = Partial<DecisionInput> & { label?: string; tradesNote?: string }
 
 /** Write or change a decision. Used on the Decisions page and on each holding's page. */
 export function DecisionForm({ editing, prefill, lockTicker, onDone, onCancel }: {
-  editing?: Decision; prefill?: Prefill; lockTicker?: boolean; onDone: () => void; onCancel: () => void
+  editing?: Decision; prefill?: Prefill; lockTicker?: boolean; onDone: (id?: number) => void; onCancel: () => void
 }) {
   const principles = useLoad(() => cv.principles(), [])
   const [f, setF] = useState<DecisionInput>(() => ({
     security_id: editing?.security_id ?? prefill?.security_id ?? '', ticker: editing?.ticker ?? prefill?.ticker ?? '',
     action: editing?.action ?? prefill?.action ?? 'buy', decided_on: editing?.decided_on ?? prefill?.decided_on ?? today(),
-    rationale: editing?.rationale ?? '', broken_rules: editing?.broken_rules ?? [], override_reason: editing?.override_reason ?? '',
-    source: editing?.source ?? prefill?.source ?? 'manual', standing: editing?.standing ?? false, ended_on: editing?.ended_on ?? null,
+    rationale: editing?.rationale ?? prefill?.rationale ?? '', broken_rules: editing?.broken_rules ?? prefill?.broken_rules ?? [],
+    override_reason: editing?.override_reason ?? prefill?.override_reason ?? '',
+    source: editing?.source ?? prefill?.source ?? 'manual', standing: editing?.standing ?? prefill?.standing ?? false, ended_on: editing?.ended_on ?? null,
     trades: editing?.trades ?? prefill?.trades ?? [],
+    verdict: prefill?.verdict, checks: prefill?.checks, consultation_id: prefill?.consultation_id,
   }))
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
@@ -42,9 +44,8 @@ export function DecisionForm({ editing, prefill, lockTicker, onDone, onCancel }:
     setBusy(true)
     setErr('')
     try {
-      if (editing) await cv.changeDecision(editing.id, f)
-      else await cv.addDecision(f)
-      onDone()
+      if (editing) { await cv.changeDecision(editing.id, f); onDone(editing.id) }
+      else onDone((await cv.addDecision(f)).id)
     } catch (x) { setErr((x as ApiError).message); setBusy(false) }
   }
   const toggleRule = (n: number) =>
@@ -53,6 +54,7 @@ export function DecisionForm({ editing, prefill, lockTicker, onDone, onCancel }:
   return (
     <form className="cv-form cv-decision-form" onSubmit={save}>
       {prefill?.tradesNote && <p className="cv-note">{prefill.tradesNote}</p>}
+      {f.verdict && <p className="cv-dec-verdict cv-note"><b>Buffet:</b> {f.verdict}</p>}
       <div className="cv-form-row">
         <label className="field cv-field">
           <span>Ticker</span>

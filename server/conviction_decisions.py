@@ -250,6 +250,9 @@ class DecisionBody(BaseModel):
     standing: bool = False
     ended_on: date | None = None
     trades: list[str] = []
+    verdict: str | None = None  # from a Buffet consultation
+    checks: list[dict] | None = None
+    consultation_id: int | None = None
 
 
 def _apply(db: Session, d: InvDecision, body: DecisionBody) -> None:
@@ -277,6 +280,12 @@ def _apply(db: Session, d: InvDecision, body: DecisionBody) -> None:
     d.source = body.source if body.source in ("manual", "after_the_fact", "consultation") else "manual"
     d.standing = body.standing and body.action in ("buy", "add", "trim", "sell")
     d.ended_on = body.ended_on if d.standing else None
+    if body.verdict is not None:
+        d.verdict = body.verdict.strip()
+    if body.checks is not None:
+        d.checks = json.dumps([{"rule": int(c.get("rule", 0)), "ok": bool(c.get("ok")), "note": str(c.get("note", ""))[:300]} for c in body.checks])
+    if body.consultation_id:
+        d.consultation_id, d.source = body.consultation_id, "consultation"
     if d.principles_version is None:
         cur = current_principles(db)
         d.principles_version = cur.id if cur else None

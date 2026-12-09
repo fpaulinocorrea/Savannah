@@ -89,6 +89,22 @@ export type Decision = {
 export type DecisionInput = {
   security_id: string; ticker: string; action: DecisionAction; decided_on: string; rationale: string
   broken_rules: number[]; override_reason: string; source: Decision['source']; standing: boolean; ended_on: string | null; trades: string[]
+  verdict?: string; checks?: { rule: number; ok: boolean; note: string }[]; consultation_id?: number
+}
+export type Intention = DecisionAction | 'general'
+export type Visual =
+  | { kind: 'principles_check'; title?: string; rows: { rule: number; ok: boolean; note: string; text?: string }[] }
+  | { kind: 'position_weight'; title?: string; ticker?: string; now_pct?: number; after_pct?: number; limit_pct?: number }
+  | { kind: 'price_vs_cost'; title?: string; ticker: string; points?: { d: string; p: number }[]; avg_cost?: number | null; price?: number | null; error?: string }
+  | { kind: 'bars'; title?: string; unit?: string; items: { label: string; value: number }[] }
+export type ChatMessage = { id: number; role: 'user' | 'assistant'; text: string; visuals: Visual[]; steps: string[]; at: string }
+export type Consultation = {
+  id: number; ticker: string; security_id: string; intention: Intention; title: string; status: 'open' | 'closed'; decision_id: number | null
+  spent_usd: number; created_at: string; updated_at: string; busy: boolean; step: string; error: string; messages?: ChatMessage[]
+}
+export type DecisionDraft = {
+  action: DecisionAction; rationale: string; verdict: string; checks: { rule: number; ok: boolean; note: string }[]
+  broken_rules: number[]; override_reason: string; standing: boolean
 }
 export type NeedsGroup = {
   security_id: string; ticker: string; name: string; side: 'buy' | 'sell'; first: string; last: string; overdue: boolean
@@ -152,6 +168,13 @@ export const cv = {
   newsSettings: () => request<{ finnhub_key: string; massive_key: string; spent_usd: number; cap_usd: number }>('GET', '/conviction/news/settings'),
   saveNewsSettings: (k: { finnhub_key?: string; massive_key?: string; cap_usd?: number }) => request<{ finnhub_key: string; massive_key: string; spent_usd: number; cap_usd: number }>('PUT', '/conviction/news/settings', k),
   runNews: () => request<NewsStatus>('POST', '/conviction/news/run'),
+  consultations: (ticker = '') => request<{ consultations: Consultation[] }>('GET', `/conviction/consultations${ticker ? `?ticker=${encodeURIComponent(ticker)}` : ''}`),
+  consultation: (id: number) => request<Consultation>('GET', `/conviction/consultations/${id}`),
+  startConsultation: (b: { ticker: string; intention: Intention; text: string }) => request<Consultation>('POST', '/conviction/consultations', b),
+  say: (id: number, text: string) => request<Consultation>('POST', `/conviction/consultations/${id}/messages`, { text }),
+  draftDecision: (id: number) => request<DecisionDraft>('POST', `/conviction/consultations/${id}/draft`),
+  closeConsultation: (id: number, decision_id: number | null) => request<Consultation>('POST', `/conviction/consultations/${id}/close`, { decision_id }),
+  deleteConsultation: (id: number) => request('DELETE', `/conviction/consultations/${id}`),
   setTarget: (security_id: string, category_id: number | null, target_pct: number) =>
     request('PUT', `/conviction/targets/${encodeURIComponent(security_id)}`, { category_id, target_pct }),
 }
