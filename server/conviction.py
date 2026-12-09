@@ -436,6 +436,56 @@ def _xirr(flows: list[tuple[date, float]]) -> float | None:
     return round((lo + hi) / 2 * 100, 2)
 
 
+def cost_walk(txns: list["InvTxn"], mine: set[str]):
+    """One security's buys, sells and transfers in date order, average cost method. Yields each row with the
+    shares and cost held per account after it, what a sale in one of `mine` realized, and the cost that sale took out.
+
+    A buy adds its cost, a sale or transfer out takes away its share of the cost. A transfer between your own
+    accounts (Merrill to Schwab, Coinbase to the cold wallet) carries the cost across, so moving shares doesn't
+    change what you paid for them."""
+    rows = sorted((t for t in txns if t.type in ("buy", "sell", "transfer") and t.quantity),
+                  key=lambda t: (t.date, t.type == "transfer" and t.quantity > 0))  # same day: transfers out before transfers in
+    # transfers out park their cost here until a transfer in within a few days picks it up
+    pool: list[list] = []  # [date, shares, cost_cents]
+    held: dict[str, list[float]] = defaultdict(lambda: [0.0, 0.0])  # account -> [shares, cost_cents]
+    for t in rows:
+        realized, sold_cost = None, 0.0
+        q, c = held[t.account_id]
+        # Below zero (a sale or move recorded before the buys behind it): incoming shares first fill
+        # that hole and bring no cost; only the rest adds to what you paid.
+        kept = min(t.quantity, max(0.0, q + t.quantity)) / t.quantity if t.quantity > 0 else 0
+        if t.type == "buy" or (t.type == "sell" and t.quantity > 0):
+            cost = max(0, t.amount_cents) + (t.fees_cents or 0) if t.type == "buy" else 0
+            held[t.account_id] = [q + t.quantity, c + cost * kept]
+        elif t.quantity < 0:  # sale or transfer out: average cost method
+            out = min(-t.quantity, q) if q > 0 else 0
+            share = c * out / q if q > 0 else 0
+            held[t.account_id] = [q + t.quantity, c - share]
+            if t.type == "sell" and t.account_id in mine:
+                realized = round(-t.amount_cents - (t.fees_cents or 0) - share)
+                sold_cost = share
+            if t.type == "transfer" and out > 0:
+                pool.append([t.date, out, share])
+        else:  # transfer in: take the cost that left another of your accounts
+            need, cost = t.quantity, 0.0
+            for p in pool:
+                if need <= 1e-9:
+                    break
+                if p[1] <= 1e-9 or abs((t.date - p[0]).days) > 7:
+                    continue
+                take = min(need, p[1])
+                cost += p[2] * take / p[1]
+                p[2] -= p[2] * take / p[1]
+                p[1] -= take
+                need -= take
+            if need > 1e-9:  # nothing to match: the price on the row (what it cost where it came from), else the running average
+                tq = sum(v[0] for v in held.values() if v[0] > 0)
+                tc = sum(v[1] for v in held.values() if v[0] > 0)
+                cost += t.price * 100 * need if t.price else (tc / tq * need if tq else 0)
+            held[t.account_id] = [q + t.quantity, c + cost * kept]
+        yield t, held, realized, sold_cost
+
+
 class Book:
     """Everything the screens need, worked out once per request for the chosen account(s)."""
 
@@ -473,10 +523,16 @@ class Book:
         income = self.income_by_security()
         fwd = self.forward_income()
         day = self.day_change()
+        sales = self.sales()
         out = []
         for p in pos.values():
             q = p["quantity"]
             gain = p["value_cents"] - p["cost_cents"]
+            sold = sales.get(p["id"], {})
+            realized = sold.get("realized_cents", 0)
+            # everything you paid for this holding, the shares you still have and the ones you sold
+            put_in = p["cost_cents"] + sold.get("sold_cost_cents", 0)
+            profit = (gain if p["has_cost"] else 0) + realized + income.get(p["id"], 0)
             annual = fwd.get(p["id"], {}).get("annual_cents", 0)
             d = day.get(p["id"])
             out.append({
@@ -487,6 +543,8 @@ class Book:
                 "gain_cents": gain if p["has_cost"] else None,
                 "gain_pct": round(gain / p["cost_cents"] * 100, 2) if p["has_cost"] and p["cost_cents"] else None,
                 "dividends_cents": income.get(p["id"], 0),
+                "realized_cents": realized, "put_in_cents": put_in,
+                "profit_cents": profit, "profit_pct": round(profit / put_in * 100, 2) if p["has_cost"] and put_in else None,
                 "annual_income_cents": annual,
                 "yield_pct": round(annual / p["value_cents"] * 100, 2) if p["value_cents"] and annual else 0,
                 "yield_on_cost_pct": round(annual / p["cost_cents"] * 100, 2) if p["cost_cents"] and annual else 0,
@@ -500,11 +558,37 @@ class Book:
                         "weight_pct": round(a.value_cents / total * 100, 2) if total else 0,
                         "gain_cents": a.value_cents - a.invested_cents,
                         "gain_pct": round((a.value_cents - a.invested_cents) / a.invested_cents * 100, 2) if a.invested_cents else None,
-                        "dividends_cents": 0, "annual_income_cents": a.annual_income_cents,
+                        "dividends_cents": 0, "realized_cents": 0, "put_in_cents": a.invested_cents,
+                        "profit_cents": a.value_cents - a.invested_cents,
+                        "profit_pct": round((a.value_cents - a.invested_cents) / a.invested_cents * 100, 2) if a.invested_cents else None,
+                        "annual_income_cents": a.annual_income_cents,
                         "yield_pct": round(a.annual_income_cents / a.value_cents * 100, 2) if a.value_cents else 0,
                         "yield_on_cost_pct": round(a.annual_income_cents / a.invested_cents * 100, 2) if a.invested_cents else 0,
                         "frequency": "", "day_change_pct": None, "day_change_cents": None})
         return sorted(out, key=lambda p: -p["value_cents"])
+
+    # --- sales: what selling made, and what the sold shares had cost
+    def sales(self) -> dict[str, dict]:
+        """Per security, over the chosen accounts: gains realized by selling, and the cost of the shares sold.
+        Securities sold out entirely are here too."""
+        if hasattr(self, "_sales"):
+            return self._sales
+        mine = {a.id for a in self.accounts}
+        by_sec: dict[str, list[InvTxn]] = defaultdict(list)
+        if self.holdings or self.txns:
+            for t in self.db.exec(select(InvTxn).where(InvTxn.type.in_(("buy", "sell", "transfer")))).all():
+                by_sec[t.security_id].append(t)
+        out: dict[str, dict] = {}
+        for sid, rows in by_sec.items():
+            realized, sold = 0, 0.0
+            for _t, _held, r, c in cost_walk(rows, mine):
+                if r is not None:
+                    realized += r
+                    sold += c
+            if realized or sold:
+                out[sid] = {"realized_cents": realized, "sold_cost_cents": round(sold)}
+        self._sales = out
+        return out
 
     # --- income received
     def incomes(self) -> list[InvTxn]:
@@ -600,56 +684,19 @@ class Book:
         return sorted(out, key=lambda x: x["date"])
 
     def trades(self, security_id: str) -> dict:
-        """Every buy, sell and transfer of one security, with the average cost after each one.
-
-        Average cost: a buy adds its cost, a sale or transfer out takes away its share of the cost.
-        A transfer between your own accounts (Merrill to Schwab, Coinbase to the cold wallet) carries
-        the cost across, so moving shares doesn't change what you paid for them."""
+        """Every buy, sell and transfer of one security, with the average cost after each one (see cost_walk)."""
         mine = {a.id for a in self.accounts}
         names = {a.id: a.name for a in self.db.exec(select(InvAccount)).all()}
-        rows = sorted((t for t in self.db.exec(select(InvTxn).where(InvTxn.security_id == security_id)).all()
-                       if t.type in ("buy", "sell", "transfer") and t.quantity),
-                      key=lambda t: (t.date, t.type == "transfer" and t.quantity > 0))  # same day: transfers out before transfers in
-        # transfers out park their cost here until a transfer in within a few days picks it up
-        pool: list[list] = []  # [date, shares, cost_cents]
-        held: dict[str, list[float]] = defaultdict(lambda: [0.0, 0.0])  # account -> [shares, cost_cents]
+        rows = [t for t in self.db.exec(select(InvTxn).where(InvTxn.security_id == security_id)).all()]
         events, avg = [], []
         realized: dict[str, int] = {}
         realized_by_acct: dict[str, int] = defaultdict(int)
-        for t in rows:
-            q, c = held[t.account_id]
-            # Below zero (a sale or move recorded before the buys behind it): incoming shares first fill
-            # that hole and bring no cost; only the rest adds to what you paid.
-            kept = min(t.quantity, max(0.0, q + t.quantity)) / t.quantity if t.quantity > 0 else 0
-            if t.type == "buy" or (t.type == "sell" and t.quantity > 0):
-                cost = max(0, t.amount_cents) + (t.fees_cents or 0) if t.type == "buy" else 0
-                held[t.account_id] = [q + t.quantity, c + cost * kept]
-            elif t.quantity < 0:  # sale or transfer out: average cost method
-                out = min(-t.quantity, q) if q > 0 else 0
-                share = c * out / q if q > 0 else 0
-                held[t.account_id] = [q + t.quantity, c - share]
-                if t.type == "sell" and t.account_id in mine:
-                    realized[t.id] = round(-t.amount_cents - (t.fees_cents or 0) - share)
-                    realized_by_acct[t.account_id] += realized[t.id]
-                if t.type == "transfer" and out > 0:
-                    pool.append([t.date, out, share])
-            else:  # transfer in: take the cost that left another of your accounts
-                need, cost = t.quantity, 0.0
-                for p in pool:
-                    if need <= 1e-9:
-                        break
-                    if p[1] <= 1e-9 or abs((t.date - p[0]).days) > 7:
-                        continue
-                    take = min(need, p[1])
-                    cost += p[2] * take / p[1]
-                    p[2] -= p[2] * take / p[1]
-                    p[1] -= take
-                    need -= take
-                if need > 1e-9:  # nothing to match: the price on the row (what it cost where it came from), else the running average
-                    tq = sum(v[0] for v in held.values() if v[0] > 0)
-                    tc = sum(v[1] for v in held.values() if v[0] > 0)
-                    cost += t.price * 100 * need if t.price else (tc / tq * need if tq else 0)
-                held[t.account_id] = [q + t.quantity, c + cost * kept]
+        sold_by_acct: dict[str, float] = defaultdict(float)
+        for t, held, r, sold in cost_walk(rows, mine):
+            if r is not None:
+                realized[t.id] = r
+                realized_by_acct[t.account_id] += r
+                sold_by_acct[t.account_id] += sold
             if t.account_id not in mine:
                 continue
             qs = sum(held[a][0] for a in mine if a in held)
@@ -690,13 +737,14 @@ class Book:
                 cost = h.cost_basis_cents
                 gain = h.value_cents - cost if cost is not None else None
                 profit = (gain or 0) + got + realized_by_acct.get(h.account_id, 0)
+                put_in = (cost or 0) + sold_by_acct.get(h.account_id, 0)
                 accounts.append({"account": names.get(h.account_id, ""), "quantity": h.quantity, "value_cents": h.value_cents,
                                  "cost_cents": cost, "avg_cost": round(cost / 100 / h.quantity, 4) if cost is not None else None,
                                  "share_pct": round(h.value_cents / acct_value[h.account_id] * 100, 2) if acct_value[h.account_id] else None,
                                  "next_12m_cents": nxt, "yield_on_cost_pct": round(nxt / cost * 100, 2) if cost and nxt else None,
                                  "received_cents": got, "tax_pct": tax_pct,
                                  "gain_cents": gain, "gain_pct": round(gain / cost * 100, 2) if cost and gain is not None else None,
-                                 "profit_cents": profit, "profit_pct": round(profit / cost * 100, 2) if cost else None})
+                                 "profit_cents": profit, "profit_pct": round(profit / put_in * 100, 2) if cost is not None and put_in else None})
         upcoming = [c for c in self.calendar() if c["security_id"] == security_id]
         dividends = {"annual_cents": fwd.get("annual_cents", 0), "frequency": fwd.get("frequency", ""),
                      "per_share": round(fwd["annual_cents"] / 100 / held_now, 4) if fwd and held_now else None,
@@ -730,7 +778,13 @@ class Book:
         income = self.incomes()
         dividends = sum(-t.amount_cents for t in income)
         fees = sum(t.fees_cents for t in self.txns) + sum(t.amount_cents for t in self.txns if t.type == "fee" and t.amount_cents > 0)
+        # trade fees are already inside what the shares cost and what sales realized; only standalone fees come off the profit
+        other_fees = sum(t.amount_cents for t in self.txns if t.type == "fee" and t.amount_cents > 0)
+        sales = self.sales().values()
+        realized = sum(x["realized_cents"] for x in sales)
+        put_in = invested + sum(x["sold_cost_cents"] for x in sales)
         unrealized = value - invested
+        profit = unrealized + realized + dividends - other_fees
         annual = sum(p["annual_income_cents"] for p in pos)
         tax = 1 - self.settings["tax_pct"] / 100
         since = self.txns[0].date.isoformat() if self.txns else None
@@ -738,8 +792,11 @@ class Book:
             "value_cents": value, "invested_cents": invested, "cash_cents": cash,
             "unrealized_cents": unrealized, "unrealized_pct": round(unrealized / invested * 100, 2) if invested else None,
             "dividends_cents": dividends, "fees_cents": fees,
-            "profit_cents": unrealized + dividends - fees,
-            "profit_pct": round((unrealized + dividends - fees) / invested * 100, 2) if invested else None,
+            "realized_cents": realized, "put_in_cents": put_in,
+            "profit_cents": profit,
+            # against what is invested today: summing every holding's purchases would count money twice when a sale's
+            # proceeds buy something else (each holding's own profit_pct does use everything paid for it)
+            "profit_pct": round(profit / invested * 100, 2) if invested else None,
             "irr_pct": self.irr(value), "since": since,
             "annual_income_cents": round(annual * tax),
             "monthly_income_cents": round(annual * tax / 12),

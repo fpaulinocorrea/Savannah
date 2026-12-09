@@ -15,13 +15,14 @@ export type CvStatus = {
 }
 export type Totals = {
   value_cents: number; invested_cents: number; cash_cents: number; unrealized_cents: number; unrealized_pct: number | null
-  dividends_cents: number; fees_cents: number; profit_cents: number; profit_pct: number | null; irr_pct: number | null; since: string | null
+  dividends_cents: number; fees_cents: number; realized_cents: number; put_in_cents: number; profit_cents: number; profit_pct: number | null; irr_pct: number | null; since: string | null
   annual_income_cents: number; monthly_income_cents: number; yield_pct: number; day_change_cents: number
 }
 export type Position = {
   id: string; ticker: string; name: string; kind: string; is_cash: boolean; quantity: number; value_cents: number; cost_cents: number
   has_cost: boolean; accounts: string[]; price: number; avg_cost: number | null; weight_pct: number
   gain_cents: number | null; gain_pct: number | null; dividends_cents: number; annual_income_cents: number
+  realized_cents: number; put_in_cents: number; profit_cents: number; profit_pct: number | null
   yield_pct: number; yield_on_cost_pct: number; frequency: string; day_change_pct: number | null; day_change_cents: number | null
 }
 export type Slice = { label: string; cents: number; to?: string; onPick?: () => void }

@@ -1,9 +1,9 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { Plus } from 'lucide-react'
+import { DollarSign, Percent, Plus } from 'lucide-react'
 import { ApiError } from '../api'
 import { loadPlaid } from '../components/ConnectBank'
-import { cv } from './cvApi'
+import { cv, pct, usd } from './cvApi'
 import { useCv } from './ConvictionApp'
 
 /** Load once per screen with the four states: loading, error, empty (the caller decides), full. */
@@ -129,5 +129,39 @@ export function Tabs<T extends string>({ value, options, onChange, label }: { va
         <button key={o.id} role="tab" aria-selected={value === o.id} className={value === o.id ? 'is-on' : ''} onClick={() => onChange(o.id)}>{o.label}</button>
       ))}
     </div>
+  )
+}
+
+/** Gains as percentages instead of dollars, everywhere in Conviction. Remembered on this device, like the eye. */
+const pctWatchers = new Set<() => void>()
+let pctOn = localStorage.getItem('cv-pct') === '1'
+export function usePctGains(): [boolean, () => void] {
+  const on = useSyncExternalStore((f) => { pctWatchers.add(f); return () => { pctWatchers.delete(f) } }, () => pctOn)
+  return [on, () => { pctOn = !pctOn; localStorage.setItem('cv-pct', pctOn ? '1' : '0'); pctWatchers.forEach((f) => f()) }]
+}
+
+/** A gain's headline and its second line: dollars over percent, or percent over dollars when gains show as percentages.
+ *  With no percentage to show (no cost basis), dollars stay the headline. */
+export function gainPair(cents: number, pctValue: number | null | undefined, on: boolean, opts: { whole?: boolean } = {}): [string, string] {
+  const dollars = usd(cents, { sign: true, ...opts })
+  if (pctValue === null || pctValue === undefined) return [dollars, '']
+  return on ? [pct(pctValue, true), dollars] : [dollars, pct(pctValue, true)]
+}
+
+/** A gain in a table cell: the headline, and the other unit underneath. */
+export function GainCell({ cents, pct: p, whole }: { cents: number; pct: number | null | undefined; whole?: boolean }) {
+  const [on] = usePctGains()
+  const [main, second] = gainPair(cents, p, on, { whole })
+  return <>{main}{second && <small>{second}</small>}</>
+}
+
+/** The % / $ switch that sits beside the eye. */
+export function PctButton() {
+  const [on, toggle] = usePctGains()
+  const say = on ? 'Show gains in dollars' : 'Show gains as percentages'
+  return (
+    <button className="cv-icon-btn cv-eye cv-pct-btn" onClick={toggle} aria-pressed={on} aria-label={say} title={say}>
+      {on ? <Percent size={15} /> : <DollarSign size={15} />}
+    </button>
   )
 }

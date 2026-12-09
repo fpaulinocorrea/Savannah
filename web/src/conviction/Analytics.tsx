@@ -2,7 +2,7 @@ import { useSearchParams } from 'react-router-dom'
 import { cv, monthLabel, pct, tone, usd, type Position } from './cvApi'
 import { useCv } from './ConvictionApp'
 import { Bars, Donut, Line, Meter } from './Charts'
-import { Failed, Head, Loading, Panel, Stat, Tabs, useLoad, Welcome } from './Parts'
+import { Failed, GainCell, gainPair, Head, Loading, Panel, Stat, Tabs, useLoad, usePctGains, Welcome } from './Parts'
 
 type Tab = 'diversification' | 'dividends' | 'growth'
 
@@ -87,16 +87,18 @@ function DividendAnalytics() {
 function Growth() {
   const { account } = useCv()
   const { data, error, reload } = useLoad(() => cv.growth(account), [account])
+  const [showPct] = usePctGains()
   if (error) return <Failed error={error} retry={reload} />
   if (!data) return <Loading />
-  const perf = data.holdings.filter((p: Position) => p.gain_cents !== null && !p.is_cash).sort((a, b) => (b.gain_cents ?? 0) - (a.gain_cents ?? 0))
-  const maxAbs = Math.max(1, ...perf.map((p) => Math.abs(p.gain_cents ?? 0)))
+  const size = (p: Position) => (showPct ? p.gain_pct ?? 0 : p.gain_cents ?? 0)
+  const perf = data.holdings.filter((p: Position) => p.gain_cents !== null && !p.is_cash).sort((a, b) => size(b) - size(a))
+  const maxAbs = Math.max(showPct ? 0.01 : 1, ...perf.map((p) => Math.abs(size(p))))
   const t = data.totals
   return (
     <div className="cv-dash">
       <div className="cv-stats">
         <Stat label="Value" value={usd(t.value_cents)} />
-        <Stat label="Unrealized" value={<span className={tone(t.unrealized_cents)}>{usd(t.unrealized_cents, { sign: true })}</span>} sub={pct(t.unrealized_pct, true)} subTone={tone(t.unrealized_pct)} />
+        <Stat label="Unrealized" value={<span className={tone(t.unrealized_cents)}>{gainPair(t.unrealized_cents, t.unrealized_pct, showPct)[0]}</span>} sub={gainPair(t.unrealized_cents, t.unrealized_pct, showPct)[1]} subTone={tone(t.unrealized_pct)} />
         <Stat label="Dividends" value={usd(t.dividends_cents, { sign: true })} />
         <Stat label="Yearly return (IRR)" value={<span className={tone(t.irr_pct)}>{pct(t.irr_pct, true)}</span>} />
       </div>
@@ -112,9 +114,9 @@ function Growth() {
               <li key={p.id}>
                 <span className="cv-ticker">{p.ticker || p.name}</span>
                 <span className="cv-perf-track">
-                  <span className={`cv-perf-bar ${g >= 0 ? 'is-up' : 'is-down'}`} style={{ transform: `scaleX(${Math.abs(g) / maxAbs})` }} />
+                  <span className={`cv-perf-bar ${g >= 0 ? 'is-up' : 'is-down'}`} style={{ transform: `scaleX(${Math.abs(size(p)) / maxAbs})` }} />
                 </span>
-                <span className={`cv-num ${tone(g)}`}>{usd(g, { sign: true })}<small>{pct(p.gain_pct, true)}</small></span>
+                <span className={`cv-num ${tone(g)}`}><GainCell cents={g} pct={p.gain_pct} /></span>
               </li>
             )
           })}

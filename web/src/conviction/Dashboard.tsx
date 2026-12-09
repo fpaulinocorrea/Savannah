@@ -4,7 +4,7 @@ import { ChevronRight, Eye, EyeOff } from 'lucide-react'
 import { cv, monthLabel, pct, tone, usd, type MonthCents, type Overview, type Position } from './cvApi'
 import { useCv } from './ConvictionApp'
 import { Bars, Donut, Line, Meter, seriesColor } from './Charts'
-import { Failed, Loading, Panel, Stat, useLoad, Welcome } from './Parts'
+import { Failed, GainCell, gainPair, Loading, Panel, PctButton, Stat, useLoad, usePctGains, Welcome } from './Parts'
 
 const holdingLink = (p: { id: string }) => (p.id.startsWith('asset:') ? '' : `/conviction/holdings/${encodeURIComponent(p.id)}`)
 
@@ -72,7 +72,7 @@ function Portfolio({ data, keep }: { data: Overview; keep: string }) {
                       <small className="muted">{x.items} {x.items === 1 ? 'item' : 'items'}</small>
                     </td>
                     <td className="num">{usd(x.value_cents)}<small className="muted">{usd(x.cost_cents)}</small></td>
-                    <td className={`num ${tone(x.gain_cents)}`}>{usd(x.gain_cents, { sign: true })}<small>{pct(x.gain_pct, true)}</small></td>
+                    <td className={`num ${tone(x.gain_cents)}`}><GainCell cents={x.gain_cents} pct={x.gain_pct} /></td>
                     <td className="num">{pct(x.now_pct)}<small className="muted">{x.target_pct !== null ? `target ${pct(x.target_pct)}` : 'no target'}</small><Meter now={x.now_pct} target={x.target_pct ?? undefined} /></td>
                   </tr>
                 ))
@@ -86,7 +86,7 @@ function Portfolio({ data, keep }: { data: Overview; keep: string }) {
                         <small className="muted">{p.ticker ? p.name : p.kind}</small>
                       </td>
                       <td className="num">{usd(p.value_cents)}<small className="muted">{usd(p.cost_cents)}</small></td>
-                      <td className={`num ${tone(p.gain_cents)}`}>{p.gain_cents === null ? '' : usd(p.gain_cents, { sign: true })}<small>{pct(p.gain_pct, true)}</small></td>
+                      <td className={`num ${tone(p.gain_cents)}`}>{p.gain_cents === null ? <small>{pct(p.gain_pct, true)}</small> : <GainCell cents={p.gain_cents} pct={p.gain_pct} />}</td>
                       <td className="num">{pct(share)}<small className="muted">{group ? `${pct(p.weight_pct)} of all` : ''}</small><Meter now={share} /></td>
                     </tr>
                   )
@@ -137,6 +137,7 @@ function Received({ data }: { data: Overview }) {
 export default function Dashboard() {
   const { status, account } = useCv()
   const [hidden, toggleHidden] = useHiddenValues()
+  const [showPct] = usePctGains()
   const [tenYears, setTenYears] = useState(false)
   const { data, error, reload } = useLoad(() => cv.overview(account), [account])
   if (status.links.length === 0 && !status.has_assets) return <Welcome />
@@ -153,6 +154,9 @@ export default function Dashboard() {
   const incomeGrowth = prevReceived ? ((received12 - prevReceived) / prevReceived) * 100 : null
   const future = data.future_months.reduce((a, r) => a + r.cents, 0)
   const g = data.goal
+  const [profitMain, profitSecond] = gainPair(t.profit_cents, t.profit_pct, showPct)
+  const dayBase = t.value_cents - t.day_change_cents
+  const today = !t.day_change_cents ? '' : showPct && dayBase > 0 ? `, ${pct((t.day_change_cents / dayBase) * 100, true)} today` : `, ${usd(t.day_change_cents, { sign: true })} today`
 
   return (
     <div className="cv-dash">
@@ -163,6 +167,7 @@ export default function Dashboard() {
             <button className="cv-icon-btn cv-eye" onClick={toggleHidden} aria-pressed={hidden} aria-label={hidden ? 'Show values' : 'Hide values'} title={hidden ? 'Show values' : 'Hide values'}>
               {hidden ? <EyeOff size={15} /> : <Eye size={15} />}
             </button>
+            <PctButton />
             <button className="cv-chip-btn" onClick={() => setTenYears(!tenYears)} aria-expanded={tenYears}>Worth in 10 years?</button>
           </span>
           <b className="cv-stat-value">{usd(t.value_cents)}</b>
@@ -174,8 +179,8 @@ export default function Dashboard() {
             </span>
           )}
         </div>
-        <Stat label="Total profit" value={<span className={tone(t.profit_cents)}>{usd(t.profit_cents, { sign: true })}</span>}
-          sub={<>{pct(t.profit_pct, true)}{t.day_change_cents ? `, ${usd(t.day_change_cents, { sign: true })} today` : ''}</>}
+        <Stat label="Total profit" value={<span className={tone(t.profit_cents)}>{profitMain}</span>}
+          sub={<>{profitSecond}{today}</>}
           subTone={tone(t.profit_pct)} />
         <Stat label="Passive income" value={<>{pct(t.yield_pct)} {incomeGrowth !== null && <small className={`cv-stat-delta ${tone(incomeGrowth)}`}>{pct(incomeGrowth, true)}</small>}</>}
           sub={`${usd(t.annual_income_cents)} a year${incomeGrowth !== null ? ' · change vs the year before' : ''}`} />

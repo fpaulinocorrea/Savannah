@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { cv, pct, qty, tone, usd, type Position } from './cvApi'
 import { useCv } from './ConvictionApp'
 import { Meter } from './Charts'
-import { Failed, Head, Loading, Panel, Stat, Tabs, useLoad, Welcome } from './Parts'
+import { Failed, GainCell, gainPair, Head, Loading, Panel, Stat, Tabs, useLoad, usePctGains, Welcome } from './Parts'
 
 type Tab = 'general' | 'dividends' | 'profit'
 type Col = { key: string; label: string; num?: boolean; sort: (p: Position) => number | string; cell: (p: Position) => React.ReactNode }
@@ -39,10 +39,10 @@ const COLS: Record<Tab, Col[]> = {
     { key: 'avg', label: 'Average cost', num: true, sort: (p) => p.avg_cost ?? 0, cell: (p) => (p.avg_cost === null ? '' : usd(Math.round(p.avg_cost * 100), { whole: false })) },
     { key: 'cost', label: 'Invested', num: true, sort: (p) => p.cost_cents, cell: (p) => (p.has_cost ? usd(p.cost_cents) : <span className="muted">not shared</span>) },
     value,
-    { key: 'gain', label: 'Gain', num: true, sort: (p) => p.gain_cents ?? 0, cell: (p) => <span className={tone(p.gain_cents)}>{p.gain_cents === null ? '' : usd(p.gain_cents, { sign: true })}</span> },
+    { key: 'gain', label: 'Gain', num: true, sort: (p) => p.gain_cents ?? 0, cell: (p) => <span className={tone(p.gain_cents)}>{p.gain_cents === null ? '' : <GainCell cents={p.gain_cents} pct={p.gain_pct} />}</span> },
     { key: 'gainpct', label: 'Gain %', num: true, sort: (p) => p.gain_pct ?? -999, cell: (p) => <span className={tone(p.gain_pct)}>{pct(p.gain_pct, true)}</span> },
-    { key: 'div', label: 'With dividends', num: true, sort: (p) => (p.gain_cents ?? 0) + p.dividends_cents,
-      cell: (p) => <span className={tone((p.gain_cents ?? 0) + p.dividends_cents)}>{usd((p.gain_cents ?? 0) + p.dividends_cents, { sign: true })}</span> },
+    { key: 'div', label: 'Total profit', num: true, sort: (p) => p.profit_cents,
+      cell: (p) => <span className={tone(p.profit_cents)} title="Gain on what you hold, plus sales and dividends, against everything you paid for it"><GainCell cents={p.profit_cents} pct={p.profit_pct} /></span> },
   ],
 }
 
@@ -55,6 +55,7 @@ export default function Holdings() {
   const find = params.get('q') || ''
   const kind = params.get('kind') || ''
   const { data, error, reload } = useLoad(() => cv.holdings(account), [account])
+  const [showPct] = usePctGains()
   const setMany = (kv: Record<string, string>) => {
     const p = new URLSearchParams(params)
     for (const [k, v] of Object.entries(kv)) { if (v) p.set(k, v); else p.delete(k) }
@@ -89,7 +90,7 @@ export default function Holdings() {
       </Head>
       <div className="cv-stats">
         <Stat label="Value" value={usd(t.value_cents)} sub={`${usd(t.invested_cents)} invested`} />
-        <Stat label="Unrealized gain" value={<span className={tone(t.unrealized_cents)}>{usd(t.unrealized_cents, { sign: true })}</span>} sub={pct(t.unrealized_pct, true)} subTone={tone(t.unrealized_pct)} />
+        <Stat label="Unrealized gain" value={<span className={tone(t.unrealized_cents)}>{gainPair(t.unrealized_cents, t.unrealized_pct, showPct)[0]}</span>} sub={gainPair(t.unrealized_cents, t.unrealized_pct, showPct)[1]} subTone={tone(t.unrealized_pct)} />
         <Stat label="Cash" value={usd(t.cash_cents)} sub={t.value_cents ? `${pct((t.cash_cents / t.value_cents) * 100)} of the portfolio` : undefined} />
         <Stat label="Dividends received" value={usd(t.dividends_cents)} sub={t.since ? 'in Plaid’s history' : undefined} />
       </div>
