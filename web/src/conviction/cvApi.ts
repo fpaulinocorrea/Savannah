@@ -95,6 +95,19 @@ export type NeedsGroup = {
   trades: { id: string; date: string; quantity: number; price: number; cents: number; account: string }[]
 }
 export type Decisions = { decisions: Decision[]; needs: NeedsGroup[]; overdue: number }
+export type Sentiment = 'positive' | 'neutral' | 'negative'
+export type Importance = 'not_important' | 'normal' | 'important' | 'imminent_threat'
+export type NewsItem = {
+  id: number; ticker: string; security_id: string; published_at: string; provider: string; source: string; headline: string; summary: string; url: string
+  sentiment: Sentiment | ''; importance: Importance | ''; sentiment_by: string; importance_by: string; reason: string; labeling: boolean
+}
+export type NewsStatus = {
+  finnhub: boolean; massive: boolean; claude: boolean; running: boolean; step: string; last_error: string; last_run_at: string | null
+  backfilling: boolean; spent_usd: number; cap_usd: number; unlabeled: number; sold: string[]
+  tickers: { ticker: string; held: boolean; watch: boolean; watch_source: string; since: string | null; coin: boolean }[]
+}
+export type NewsList = { items: NewsItem[]; more: boolean; counts: Record<string, number>; status: NewsStatus }
+export type NewsFilter = { ticker?: string; importance?: string; sentiment?: string; q?: string; before?: string; limit?: number }
 export type Targets = { categories: Category[]; holdings: TargetRow[]; total_cents: number; plan: PlanRow[] }
 
 const q = (account: string) => (account ? `?account=${encodeURIComponent(account)}` : '')
@@ -132,6 +145,13 @@ export const cv = {
   addDecision: (d: DecisionInput) => request<{ id: number }>('POST', '/conviction/decisions', d),
   changeDecision: (id: number, d: DecisionInput) => request<{ id: number }>('PUT', `/conviction/decisions/${id}`, d),
   deleteDecision: (id: number) => request('DELETE', `/conviction/decisions/${id}`),
+  news: (f: NewsFilter) => request<NewsList>('GET', `/conviction/news?${new URLSearchParams(Object.entries(f).filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => [k, String(v)])).toString()}`),
+  relabel: (id: number, body: { sentiment?: Sentiment; importance?: Importance }) => request<NewsItem>('PATCH', `/conviction/news/${id}`, body),
+  watch: (ticker: string) => request<NewsStatus>('POST', '/conviction/news/watchlist', { ticker }),
+  unwatch: (ticker: string) => request<NewsStatus>('DELETE', `/conviction/news/watchlist/${encodeURIComponent(ticker)}`),
+  newsSettings: () => request<{ finnhub_key: string; massive_key: string; spent_usd: number; cap_usd: number }>('GET', '/conviction/news/settings'),
+  saveNewsSettings: (k: { finnhub_key?: string; massive_key?: string; cap_usd?: number }) => request<{ finnhub_key: string; massive_key: string; spent_usd: number; cap_usd: number }>('PUT', '/conviction/news/settings', k),
+  runNews: () => request<NewsStatus>('POST', '/conviction/news/run'),
   setTarget: (security_id: string, category_id: number | null, target_pct: number) =>
     request('PUT', `/conviction/targets/${encodeURIComponent(security_id)}`, { category_id, target_pct }),
 }

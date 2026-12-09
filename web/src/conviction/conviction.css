@@ -458,3 +458,34 @@ html, body { overflow-x: clip; }
 .cv-needs li { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-sm); }
 .cv-needs li > div { display: grid; gap: 2px; }
 .cv-needs li.is-overdue { border-color: var(--gold); background: var(--gold-soft); }
+
+/* ---------- News ---------- */
+.cv-news-layout { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 20px; align-items: start; }
+@media (max-width: 1000px) { .cv-news-layout { grid-template-columns: 1fr; } }
+.cv-news-status { margin: -8px 0 0; }
+.cv-news-filters { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.cv-news-filters .cv-search { min-width: 180px; flex: 1; }
+.cv-news { list-style: none; margin: 0; padding: 0; display: grid; }
+.cv-news-item { display: grid; gap: 4px; padding: 12px 0 12px 12px; border-top: 1px solid var(--line); border-left: 3px solid transparent; }
+.cv-news-item.imp-important { border-left-color: var(--gold); }
+.cv-news-item.imp-imminent_threat { border-left-color: var(--danger); }
+.cv-news-meta { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; font-size: 13px; }
+.cv-news-head { color: var(--bark); font-weight: 600; text-decoration: none; display: inline; }
+.cv-news-head:hover { color: var(--invest-ink); text-decoration: underline; }
+.cv-news-head svg { margin-left: 4px; vertical-align: -1px; color: var(--stone); }
+.cv-news-sum { margin: 0; font-size: 14px; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.cv-news-labels { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 4px; }
+.cv-label-pick select { font: inherit; font-size: 13px; font-weight: 600; border-radius: 6px; border: 1px solid var(--line-strong); background: var(--surface); color: var(--bark); min-height: 30px; padding: 0 8px; cursor: pointer; }
+.cv-label-pick select:focus-visible { outline: 2px solid var(--invest); outline-offset: 1px; }
+.cv-label-pick.imp-important select { background: var(--gold-soft); color: var(--gold-ink); border-color: var(--gold); }
+.cv-label-pick.imp-imminent_threat select { background: var(--danger); color: var(--on-danger); border-color: var(--danger); }
+.cv-label-pick.imp-not_important select { color: var(--stone); }
+.cv-label-pick.sent-positive select { color: var(--cv-up); }
+.cv-label-pick.sent-negative select { color: var(--cv-down); }
+.cv-news-why { flex: 1; min-width: 200px; }
+.cv-watch { display: grid; gap: 12px; }
+.cv-watch-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.cv-watch-list li { display: inline-flex; align-items: center; gap: 2px; padding-left: 10px; border: 1px solid var(--line-strong); border-radius: 999px; font-size: 14px; }
+.cv-watch-list .cv-icon-btn { width: 28px; height: 28px; }
+.cv-watch .cv-inline-add { display: flex; gap: 8px; flex-wrap: wrap; }
+.cv-watch .cv-inline-add input { flex: 1; min-width: 120px; }

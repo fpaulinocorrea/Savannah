@@ -5,6 +5,7 @@ import { cv, pct, qty, tone, usd, type HoldingAccount, type HoldingDetail, type 
 import { useCv } from './ConvictionApp'
 import { Failed, Head, Loading, Panel, Stat, Tabs, useLoad } from './Parts'
 import { HoldingDecisions } from './Decisions'
+import { HoldingNews } from './News'
 
 type Range = '7d' | '1m' | '3m' | '6m' | 'ytd' | '1y' | '5y' | '10y' | 'all'
 const RANGES: { id: Range; label: string }[] = [
@@ -374,6 +375,7 @@ export default function Holding() {
         </Panel>
       )}
       <HoldingDecisions securityId={s.id} ticker={s.ticker || s.name} />
+      {s.ticker && <HoldingNews ticker={s.ticker.toUpperCase()} />}
       <Notes id={s.id} notes={data.notes} reload={reload} />
       <History d={data} price={price} />
     </div>

@@ -50,6 +50,46 @@ function AssetForm({ start, onDone, onCancel }: { start?: Asset; onDone: () => v
   )
 }
 
+/** The free keys for news: Finnhub (last year and daily) and Massive (older history). */
+function NewsKeys() {
+  const { data, error, reload } = useLoad(() => cv.newsSettings(), [])
+  const [f, setF] = useState<{ finnhub_key?: string; massive_key?: string; cap_usd?: number }>({})
+  const [msg, setMsg] = useState('')
+  if (error) return <Failed error={error} retry={reload} />
+  if (!data) return <Loading rows={2} />
+  const field = (k: 'finnhub_key' | 'massive_key', label: string, where: string) => (
+    <label className="field cv-field">
+      <span>{label}</span>
+      <input className="cv-select" value={f[k] ?? data[k]} onFocus={() => f[k] === undefined && setF({ ...f, [k]: '' })}
+        onChange={(e) => setF({ ...f, [k]: e.target.value })} placeholder="Paste the key" autoComplete="off" spellCheck={false} />
+      <small>{where}</small>
+    </label>
+  )
+  return (
+    <Panel title="News sources">
+      <form className="cv-form" onSubmit={async (e) => {
+        e.preventDefault()
+        try { await cv.saveNewsSettings(f); setF({}); reload(); setMsg('Saved. News collection starts in the background.') } catch (x) { setMsg((x as ApiError).message) }
+      }}>
+        <div className="cv-form-row">
+          {field('finnhub_key', 'Finnhub key', 'Free at finnhub.io. Daily news and the last year.')}
+          {field('massive_key', 'Massive key', 'Free at massive.com. Older news, back about 3 years.')}
+        </div>
+        <label className="field cv-field">
+          <span>Spending limit for labeling</span>
+          <span className="cv-input"><i>$</i><input inputMode="decimal" value={f.cap_usd ?? data.cap_usd} onChange={(e) => setF({ ...f, cap_usd: parseFloat(e.target.value) || 0 })} /></span>
+          <small>Labeling pauses when the total reaches this. ${data.spent_usd.toFixed(2)} spent so far.</small>
+        </label>
+        <div className="cv-form-actions">
+          <button className="btn btn-small" disabled={!Object.values(f).some((v) => v !== undefined && v !== '')}>Save</button>
+          {msg && <span className="small" role="status">{msg}</span>}
+        </div>
+      </form>
+      <p className="muted small">SEC filings need no key. Labeling uses Claude: Haiku first, then Buffet’s Sonnet for anything important. <Link to="/conviction/news">Open News</Link></p>
+    </Panel>
+  )
+}
+
 export default function CvSettingsPage() {
   const { status, refresh } = useCv()
   const assets = useLoad(() => cv.assets(), [])
@@ -123,6 +163,8 @@ export default function CvSettingsPage() {
           <p className="muted small">Imported once from Snowball’s exports, with nothing Plaid already has counted twice. The Merrill Edge → Schwab move is a transfer, not a sale: cost basis and holding periods carry over. Coin prices come from Coinbase’s public price feed at each sync; once Coinbase is connected through Plaid, the imported Coinbase account steps aside.</p>
         </Panel>
       )}
+
+      <NewsKeys />
 
       <Panel title="Dividend tax">
         <form className="cv-inline-add" onSubmit={async (e) => {
