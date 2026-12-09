@@ -72,11 +72,29 @@ class InvDecisionTrade(SQLModel, table=True):
 # ---------- principles ----------
 
 _MARKER = re.compile(r"^\s*(?:\d+[.)]|[-*•])\s+")
+_HEADING = re.compile(r"^\s*#")
+_BACKGROUND = re.compile(r"^\s*#+\s*background\b", re.I | re.M)
+
+
+def _split_background(text: str) -> tuple[str, str]:
+    """(the rules part, the text under a '# Background' heading)."""
+    m = _BACKGROUND.search(text)
+    if not m:
+        return text, ""
+    rest = text[m.end():].split("\n", 1)  # drop the rest of the heading line
+    return text[:m.start()], rest[1].strip() if len(rest) > 1 else ""
+
+
+def background(text: str) -> str:
+    """Context for Buffet that is never numbered or checked: everything under '# Background'."""
+    return _split_background(text)[1]
 
 
 def rules(text: str) -> list[str]:
-    """Each paragraph is a rule; with no blank lines at all, each line is one. List markers are dropped."""
-    text = text.strip()
+    """Each paragraph is a rule; with no blank lines at all, each line is one. List markers are dropped.
+    Lines starting with # are headings, never rules, and everything under '# Background' is context, not rules."""
+    text = _split_background(text)[0]
+    text = "\n".join(line for line in text.splitlines() if not _HEADING.match(line)).strip()
     if not text:
         return []
     parts = re.split(r"\n\s*\n", text) if re.search(r"\n\s*\n", text) else text.splitlines()
@@ -91,6 +109,7 @@ def _principles_out(p: InvPrinciples | None, version_no: int) -> dict:
     return {
         "version": version_no if p else None, "id": p.id if p else None, "text": p.text if p else "",
         "saved_at": p.created_at.isoformat() if p else None, "rules": rules(p.text) if p else [],
+        "background": background(p.text) if p else "",
     }
 
 

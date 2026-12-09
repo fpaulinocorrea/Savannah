@@ -77,7 +77,7 @@ export type HoldingAccount = {
   next_12m_cents: number; yield_on_cost_pct: number | null; received_cents: number; tax_pct: number
   gain_cents: number | null; gain_pct: number | null; profit_cents: number; profit_pct: number | null
 }
-export type PrinciplesVersion = { version: number | null; id: number | null; text: string; saved_at: string | null; rules: string[] }
+export type PrinciplesVersion = { version: number | null; id: number | null; text: string; saved_at: string | null; rules: string[]; background: string }
 export type Principles = { current: PrinciplesVersion; history: { version: number; id: number; saved_at: string; rules: number }[] }
 export type DecisionAction = 'buy' | 'add' | 'trim' | 'sell' | 'hold' | 'pass'
 export type Decision = {

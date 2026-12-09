@@ -9,7 +9,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 from sqlmodel import Session, select
 
-from . import VERSION, accounts_api, books_api, contractors, calendar_api, conviction, conviction_api, conviction_buffet, conviction_decisions, conviction_news, escrow, config, conversations, drafting, hooks, plaid, reports_api, scheduled, sync
+from . import VERSION, accounts_api, books_api, contractors, calendar_api, conviction, conviction_api, conviction_buffet, conviction_decisions, conviction_fundamentals, conviction_news, escrow, config, conversations, drafting, hooks, plaid, reports_api, scheduled, sync
 from .auth import (
     COOKIE,
     MIN_PASSWORD,
@@ -30,7 +30,7 @@ from .netinfo import phone_urls
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     init_db()
-    tasks = [asyncio.create_task(sync.watcher()), asyncio.create_task(plaid.watcher()), asyncio.create_task(conviction.watcher()), asyncio.create_task(conviction_news.watcher())]
+    tasks = [asyncio.create_task(sync.watcher()), asyncio.create_task(plaid.watcher()), asyncio.create_task(conviction.watcher()), asyncio.create_task(conviction_news.watcher()), asyncio.create_task(conviction_fundamentals.watcher())]
     yield
     for t in tasks:
         t.cancel()

@@ -3,9 +3,17 @@ import { ApiError } from '../api'
 import { cv, type PrinciplesVersion } from './cvApi'
 import { Failed, Head, Loading, Panel, useLoad } from './Parts'
 
-/** Same split as the server: each paragraph is a rule; with no blank lines, each line is one. */
+const BACKGROUND = /^\s*#+\s*background\b.*$/im
+
+/** Same split as the server: everything under "# Background" is context, not rules. */
+export function splitBackground(text: string): [string, string] {
+  const m = BACKGROUND.exec(text)
+  return m ? [text.slice(0, m.index), text.slice(m.index + m[0].length).trim()] : [text, '']
+}
+
+/** Same split as the server: each paragraph is a rule; with no blank lines, each line is one. Lines starting with # are headings. */
 export function splitRules(text: string): string[] {
-  const t = text.trim()
+  const t = splitBackground(text)[0].split('\n').filter((l) => !/^\s*#/.test(l)).join('\n').trim()
   if (!t) return []
   const parts = /\n\s*\n/.test(t) ? t.split(/\n\s*\n/) : t.split('\n')
   return parts.map((p) => p.replace(/^\s*(?:\d+[.)]|[-*•])\s+/, '').trim()).filter(Boolean)
@@ -35,6 +43,7 @@ export default function Principles() {
   const cur = data.current
   const changed = text.trim() !== cur.text.trim()
   const rules = splitRules(text)
+  const bg = splitBackground(text)[1]
 
   async function save() {
     setBusy(true)
@@ -53,7 +62,7 @@ export default function Principles() {
       <Head title="Investing principles">
         {cur.version && <span className="muted small">Version {cur.version} · saved {savedLabel(cur.saved_at!)}</span>}
       </Head>
-      <p className="muted cv-lede">The rules every buy and sale is held to. Write them in plain words. Each paragraph is one rule (or each line, if you use no blank lines). Every save is kept, so old decisions still show the rules they were judged against.</p>
+      <p className="muted cv-lede">The rules every buy and sale is held to. Write them in plain words. Each paragraph is one rule (or each line, if you use no blank lines). Lines starting with # are headings; anything under “# Background” is context Buffet reads but never checks. Every save is kept, so old decisions still show the rules they were judged against.</p>
       <div className="cv-principles">
         <Panel title="Your principles">
           <label className="sr-only" htmlFor="cv-principles-text">Your principles</label>
@@ -72,6 +81,11 @@ export default function Principles() {
               <ol className="cv-rules">{rules.map((r, i) => <li key={i}><b>{i + 1}</b><span>{r}</span></li>)}</ol>
             ) : <p className="muted">Nothing yet. Buffet will judge every idea against these, rule by rule.</p>}
           </Panel>
+          {bg && (
+            <Panel title="Background (context, not checked)">
+              <p className="muted small cv-background">{bg}</p>
+            </Panel>
+          )}
           {data.history.length > 1 && (
             <Panel title="Earlier versions">
               <ul className="cv-versions">

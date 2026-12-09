@@ -24,10 +24,11 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlmodel import Field, Session, SQLModel, col, select
 
+from . import conviction_fundamentals as fundamentals
 from . import conviction_news as news
 from .auth import require_login
 from .conviction import Book, InvPrice, InvSecurity, InvTxn
-from .conviction_decisions import InvDecision, current_principles, decisions_for, rules
+from .conviction_decisions import InvDecision, background, current_principles, decisions_for, rules
 from .db import engine, get_setting, utcnow
 from .reply_skills import SKILLS_DIR
 
@@ -101,6 +102,8 @@ def buffet_system() -> str:
 ## How this chat works
 
 - Felipe's principles, portfolio, decisions and the news for this ticker are in the first message, as of the day the consultation started. Use tools for anything else.
+- Before judging any buy or add, look up today's CNN Fear & Greed index with web search (the number and its band: Extreme Fear, Fear, Neutral, Greed, Extreme Greed) and say the reading and its date. If you can't find a reading from the last 3 days, say so; never guess it.
+- For rule numbers (dividend yield, Chowder number, FCF payout, FCF growth, distance from the 52-week high, the S&P 500's distance from its high, P/E and price-to-FCF against their own history), use get_rule_metrics, not your own arithmetic. When it says the data is too short for a rule, say so and judge with what there is.
 - Money is in US dollars. Dates are YYYY-MM-DD.
 - Write plain text with **bold** for the verdict. Short paragraphs or a few "- " bullets. No headings, no tables (use a visual).
 - Ask an analyst only when the answer needs real digging; say nothing about the analysts unless useful. Look things up quietly and answer.""")
@@ -151,6 +154,9 @@ def snapshot(db: Session, ticker: str, intention: str) -> str:
     lines = [f"Today is {today.isoformat()}.", f"Felipe wants to talk about: {intention}{' ' + ticker if ticker else ''}.", ""]
     lines.append("## Felipe's principles" + (" (none written yet: tell him to write them on the Principles page)" if not rl else ""))
     lines += [f"{i}. {r}" for i, r in enumerate(rl, 1)]
+    bg = background(p.text) if p else ""
+    if bg:
+        lines += ["", "## Felipe's background beliefs (context for how he thinks; not rules, never check them by number)", bg]
     lines += ["", f"## Portfolio (total {_money(total)})"]
     for x in sorted(pos, key=lambda x: -x["value_cents"]):
         avg = f"${x['avg_cost']:,.2f}" if x["avg_cost"] else "?"
@@ -223,6 +229,149 @@ async def tool_fundamentals(ticker: str) -> dict:
         return {"error": f"No fundamentals for {ticker}: {e}"}
 
 
+def _cagr(first: float, last: float, years: float) -> float | None:
+    if not first or not last or first <= 0 or last <= 0 or years <= 0:
+        return None
+    return round(((last / first) ** (1 / years) - 1) * 100, 1)
+
+
+def _pct_below(high: float, price: float) -> float | None:
+    return round((1 - price / high) * 100, 1) if high and price else None
+
+
+def _yf_rule_metrics(ticker: str) -> dict:
+    """The numbers Felipe's principles test, computed the same way every time. Says where data is too short."""
+    import pandas as pd
+    import yfinance as yf
+
+    t = yf.Ticker(ticker)
+    out: dict = {"ticker": ticker, "as_of": date.today().isoformat(), "notes": []}
+    hist = t.history(period="10y", auto_adjust=False)
+    if hist is None or hist.empty:
+        return {"error": f"No price history for {ticker}."}
+    close = hist["Close"].dropna()
+    close.index = close.index.tz_localize(None)
+    price = float(close.iloc[-1])
+    out["price"] = round(price, 2)
+    year_ago = close.index[-1] - pd.Timedelta(days=365)
+    high52 = float(close[close.index >= year_ago].max())
+    out["high_52w"] = round(high52, 2)
+    out["pct_below_52w_high"] = _pct_below(high52, price)
+
+    spx = yf.Ticker("^GSPC").history(period="max")["Close"].dropna()
+    if not spx.empty:
+        out["sp500"] = {"level": round(float(spx.iloc[-1]), 2), "all_time_high": round(float(spx.max()), 2),
+                        "all_time_high_on": spx.idxmax().date().isoformat(), "pct_below_high": _pct_below(float(spx.max()), float(spx.iloc[-1]))}
+
+    # dividends
+    divs = t.dividends  # full history, not just 10 years
+    divs = divs[divs > 0] if divs is not None else pd.Series(dtype=float)
+    if not divs.empty:
+        divs.index = divs.index.tz_localize(None)
+    end = close.index[-1]
+
+    def ttm(years_back: int) -> float:
+        hi = end - pd.Timedelta(days=365 * years_back)
+        return float(divs[(divs.index > hi - pd.Timedelta(days=365)) & (divs.index <= hi)].sum())
+
+    div_now = ttm(0)
+    if div_now:
+        yld = div_now / price * 100
+        out["dividend"] = {"trailing_12m_per_share": round(div_now, 4), "yield_pct": round(yld, 2)}
+        div5 = ttm(5)
+        g5 = _cagr(div5, div_now, 5) if div5 else None
+        out["dividend"]["growth_5y_pct_per_year"] = g5
+        out["dividend"]["chowder"] = round(yld + g5, 1) if g5 is not None else None
+        if g5 is None:
+            out["notes"].append("Less than 5 years of dividends in the data: no 5-year growth or Chowder number.")
+        yearly = divs.groupby(divs.index.year).sum()
+        yearly = yearly[(yearly.index < end.year) & (yearly.index > yearly.index.min())]  # whole years only
+        streak = 0
+        for a, b in zip(yearly.values[::-1][1:], yearly.values[::-1]):
+            if b > a * 1.001:
+                streak += 1
+            else:
+                break
+        out["dividend"]["years_raised_in_a_row"] = streak
+        out["dividend"]["by_year_last_10"] = {int(y): round(float(v), 4) for y, v in yearly.tail(10).items()}
+    else:
+        out["dividend"] = None
+        out["notes"].append("No dividend in the last 12 months: growth bucket.")
+
+    info = t.info or {}
+    out["pe_now"] = info.get("trailingPE")
+    out["shares_now"] = info.get("sharesOutstanding")
+    out["sector"] = info.get("sector")
+    out["quote_type"] = info.get("quoteType")
+    return out
+
+
+def _with_years(out: dict, years: list) -> dict:
+    """Add FCF growth, FCF payout, and P/E and price-to-FCF against their own history, from stored fiscal years."""
+    price, pe_now, sh_now = out["price"], out.pop("pe_now"), out.pop("shares_now")
+    fcf_years = [y for y in years if y.fcf is not None]
+    if years:
+        out["fiscal_years_stored"] = f"{len(years)} ({years[0].fiscal_end} to {years[-1].fiscal_end})"
+    if fcf_years:
+        first, last = fcf_years[0], fcf_years[-1]
+        out["fcf_by_year"] = {str(y.fiscal_end): round(y.fcf) for y in fcf_years}
+        five = next((y for y in fcf_years if (last.fiscal_end - y.fiscal_end).days <= 5 * 365.25 + 15), first)
+        n = (last.fiscal_end - five.fiscal_end).days / 365.25
+        out["fcf_growth_pct_per_year"] = _cagr(five.fcf, last.fcf, n)
+        out["fcf_growth_years_covered"] = round(n, 1)
+        if n < 4.5:
+            out["notes"].append(f"Conviction has {len(fcf_years)} fiscal years of cash flow so far: FCF growth is over {n:.0f} years, not 5. "
+                                "The history grows every year (Yahoo only serves the last 4).")
+        if last.dividends_paid is not None and last.fcf > 0:
+            out["fcf_payout_pct"] = round(abs(last.dividends_paid) / last.fcf * 100, 1)
+        elif last.fcf <= 0:
+            out["notes"].append("Latest free cash flow is negative or zero: FCF payout can't be computed.")
+
+    pe_hist, pfcf_hist = {}, {}
+    for y in years:
+        if not y.price or not (y.shares or sh_now):
+            continue
+        cap = y.price * (y.shares or sh_now)
+        if (y.net_income or 0) > 0:
+            pe_hist[str(y.fiscal_end)] = round(cap / y.net_income, 1)
+        if (y.fcf or 0) > 0:
+            pfcf_hist[str(y.fiscal_end)] = round(cap / y.fcf, 1)
+    pfcf_now = round(price * sh_now / fcf_years[-1].fcf, 1) if fcf_years and sh_now and fcf_years[-1].fcf > 0 else None
+
+    def vs(now, past: dict) -> dict:
+        avg = round(sum(past.values()) / len(past), 1) if past else None
+        recent = dict(list(past.items())[-10:])  # the rules compare with 5- and 10-year averages
+        avg10 = round(sum(recent.values()) / len(recent), 1) if recent else None
+        last5 = list(past.values())[-5:]
+        avg5 = round(sum(last5) / len(last5), 1) if last5 else None
+        return {"now": round(now, 1) if now else None, "by_fiscal_year_end": past, "average_5y": avg5, "average_10y": avg10, "average_all": avg,
+                "now_vs_5y_average": round(now / avg5, 2) if now and avg5 else None,
+                "now_vs_10y_average": round(now / avg10, 2) if now and avg10 else None, "years_covered": len(past)}
+
+    out["pe"] = vs(pe_now, pe_hist)
+    out["price_to_fcf"] = vs(pfcf_now, pfcf_hist)
+    if pe_hist and len(pe_hist) < 10:
+        out["notes"].append(f"P/E and price-to-FCF history covers {len(pe_hist)} fiscal years so far, not "
+                            + ("5 or 10" if len(pe_hist) < 5 else "10") + ": compare with care, or look up longer history on the web.")
+    out["source"] = ("Yahoo Finance via yfinance (free); fiscal years are saved by Conviction as they come, so the history grows. "
+                     "Prices not adjusted for dividends; dividends per share as paid.")
+    return out
+
+
+async def tool_rule_metrics(db: Session, ticker: str) -> dict:
+    ticker = ticker.upper()
+    try:
+        out = await asyncio.wait_for(asyncio.to_thread(_yf_rule_metrics, ticker), 90)
+    except Exception as e:  # yfinance raises many kinds of errors
+        return {"error": f"No rule metrics for {ticker}: {e}"}
+    if "error" in out:
+        return out
+    err = await fundamentals.refresh(db, ticker)
+    if err:
+        out["notes"].append(f"Couldn't refresh fundamentals from Yahoo just now ({err}); using what Conviction already saved.")
+    return _with_years(out, fundamentals.history(db, ticker))
+
+
 def tool_news(db: Session, ticker: str, importance: str = "important_up", days: int = 180) -> dict:
     q = select(news.InvNews).where(news.InvNews.ticker == ticker.upper(),
                                    news.InvNews.published_at >= _ago(max(1, min(days, 1100))))
@@ -267,6 +416,8 @@ def visual_price_vs_cost(db: Session, ticker: str) -> dict:
 
 CLIENT_TOOLS = [
     {"name": "get_fundamentals", "description": "Free fundamentals for a ticker from Yahoo Finance: margins, returns, debt, valuation multiples, and 4 years of revenue, profit, cash flow. Use before judging business quality or price.",
+     "input_schema": {"type": "object", "properties": {"ticker": {"type": "string"}}, "required": ["ticker"], "additionalProperties": False}},
+    {"name": "get_rule_metrics", "description": "The numbers Felipe's principles test, computed by Conviction from Yahoo Finance the same way every time: price vs 52-week high, S&P 500 vs its all-time high, dividend yield, 5-year dividend growth, Chowder number, years of raises, FCF by year, FCF growth, FCF payout, P/E and price-to-FCF now vs their own history. notes says where the data is too short. Use it for every rule check.",
      "input_schema": {"type": "object", "properties": {"ticker": {"type": "string"}}, "required": ["ticker"], "additionalProperties": False}},
     {"name": "get_news", "description": "News Conviction has stored for a ticker, newest first, already labeled. importance: important_up (important and imminent threats only) or all.",
      "input_schema": {"type": "object", "properties": {"ticker": {"type": "string"}, "importance": {"type": "string", "enum": ["important_up", "all"]},
@@ -318,6 +469,11 @@ async def _run_client_tool(db: Session, name: str, args: dict, visuals: list, st
         if cid:
             state[cid] = f"Reading {t}'s financials"
         return json.dumps(await tool_fundamentals(t), default=str)
+    if name == "get_rule_metrics":
+        steps.append(f"Rule numbers for {t}")
+        if cid:
+            state[cid] = f"Checking {t} against your rules"
+        return json.dumps(await tool_rule_metrics(db, t), default=str)
     if name == "get_news":
         steps.append(f"News for {t}")
         return json.dumps(tool_news(db, t, args.get("importance", "important_up"), int(args.get("days") or 180)))
@@ -497,7 +653,9 @@ Now write the Decision for this consultation. Fields:
 - broken_rules: the numbers of the principles this move breaks (empty if none).
 - override_reason: if any rule is broken, his reason for going ahead, in his words from the chat; empty if he gave none.
 - standing: true only if this is a repeating plan (e.g. buying every week).""")
-    prompt = (f"Principles:\n" + "\n".join(f"{i}. {r}" for i, r in enumerate(rl, 1)) + f"\n\nTicker: {c.ticker or '(general)'}; started as: {c.intention}\n\n"
+    bg = background(p.text) if p else ""
+    prompt = (f"Principles:\n" + "\n".join(f"{i}. {r}" for i, r in enumerate(rl, 1))
+              + (f"\n\nBackground beliefs (context only, not rules):\n{bg}" if bg else "") + f"\n\nTicker: {c.ticker or '(general)'}; started as: {c.intention}\n\n"
               f"Conversation:\n{_transcript(db, c.id)}")
     client = anthropic.AsyncAnthropic(api_key=key)
     try:

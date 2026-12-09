@@ -416,6 +416,7 @@ html, body { overflow-x: clip; }
 .cv-rules { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
 .cv-rules li { display: grid; grid-template-columns: 28px 1fr; gap: 10px; align-items: start; }
 .cv-rules b, .cv-rule-pick b { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--invest-soft); color: var(--invest-ink); font-size: 13px; }
+.cv-background { white-space: pre-wrap; margin: 0; line-height: 1.5; }
 .cv-rules span { white-space: pre-wrap; }
 .cv-versions { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .cv-versions li { display: flex; gap: 12px; align-items: baseline; justify-content: space-between; }
