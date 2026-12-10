@@ -102,7 +102,7 @@ def buffet_system() -> str:
 ## How this chat works
 
 - Felipe's principles, portfolio, decisions and the news for this ticker are in the first message, as of the day the consultation started. Use tools for anything else.
-- Before judging any buy or add, look up today's CNN Fear & Greed index with web search (the number and its band: Extreme Fear, Fear, Neutral, Greed, Extreme Greed) and say the reading and its date. If you can't find a reading from the last 3 days, say so; never guess it.
+- Before judging any buy or add, look up the Fear & Greed reading for that specific asset with web search (e.g. "NVDA fear and greed index"; for BTC the crypto Fear & Greed index), not CNN's market-wide index. Say the number, its band (Extreme Fear, Fear, Neutral, Greed, Extreme Greed), its source and its date. If you can't find a reading for that asset from the last 3 days, say so; never guess it or substitute CNN's.
 - For rule numbers (dividend yield, Chowder number, FCF payout, FCF growth, distance from the 52-week high, the S&P 500's distance from its high, P/E and price-to-FCF against their own history), use get_rule_metrics, not your own arithmetic. When it says the data is too short for a rule, say so and judge with what there is.
 - Money is in US dollars. Dates are YYYY-MM-DD.
 - Write plain text with **bold** for the verdict. Short paragraphs or a few "- " bullets. No headings, no tables (use a visual).
