@@ -3,17 +3,24 @@ import { ApiError } from '../api'
 import { cv, type PrinciplesVersion } from './cvApi'
 import { Failed, Head, Loading, Panel, useLoad } from './Parts'
 
-const BACKGROUND = /^\s*#+\s*background\b.*$/im
+const SECTION = /^\s*#+\s*(background|goals?)\b.*$/gim
 
-/** Same split as the server: everything under "# Background" is context, not rules. */
-export function splitBackground(text: string): [string, string] {
-  const m = BACKGROUND.exec(text)
-  return m ? [text.slice(0, m.index), text.slice(m.index + m[0].length).trim()] : [text, '']
+/** Same split as the server: [rules part, text under "# Goals", text under "# Background"], in any order. */
+export function splitSections(text: string): [string, string, string] {
+  const ms = [...text.matchAll(SECTION)]
+  if (!ms.length) return [text, '', '']
+  const out: Record<'goals' | 'background', string[]> = { goals: [], background: [] }
+  ms.forEach((m, i) => {
+    const end = i + 1 < ms.length ? ms[i + 1].index! : text.length
+    const body = text.slice(m.index! + m[0].length, end).trim()
+    if (body) out[m[1].toLowerCase() === 'background' ? 'background' : 'goals'].push(body)
+  })
+  return [text.slice(0, ms[0].index!), out.goals.join('\n\n'), out.background.join('\n\n')]
 }
 
 /** Same split as the server: each paragraph is a rule; with no blank lines, each line is one. Lines starting with # are headings. */
 export function splitRules(text: string): string[] {
-  const t = splitBackground(text)[0].split('\n').filter((l) => !/^\s*#/.test(l)).join('\n').trim()
+  const t = splitSections(text)[0].split('\n').filter((l) => !/^\s*#/.test(l)).join('\n').trim()
   if (!t) return []
   const parts = /\n\s*\n/.test(t) ? t.split(/\n\s*\n/) : t.split('\n')
   return parts.map((p) => p.replace(/^\s*(?:\d+[.)]|[-*•])\s+/, '').trim()).filter(Boolean)
@@ -43,7 +50,7 @@ export default function Principles() {
   const cur = data.current
   const changed = text.trim() !== cur.text.trim()
   const rules = splitRules(text)
-  const bg = splitBackground(text)[1]
+  const [, goals, bg] = splitSections(text)
 
   async function save() {
     setBusy(true)
@@ -62,7 +69,7 @@ export default function Principles() {
       <Head title="Investing principles">
         {cur.version && <span className="muted small">Version {cur.version} · saved {savedLabel(cur.saved_at!)}</span>}
       </Head>
-      <p className="muted cv-lede">The rules every buy and sale is held to. Write them in plain words. Each paragraph is one rule (or each line, if you use no blank lines). Lines starting with # are headings; anything under “# Background” is context Buffet reads but never checks. Every save is kept, so old decisions still show the rules they were judged against.</p>
+      <p className="muted cv-lede">The rules every buy and sale is held to. Write them in plain words. Each paragraph is one rule (or each line, if you use no blank lines). Lines starting with # are headings; anything under “# Goals” is your long-term goals, which Buffet weighs every move against, and anything under “# Background” is context he reads but never checks. Every save is kept, so old decisions still show the rules they were judged against.</p>
       <div className="cv-principles">
         <Panel title="Your principles">
           <label className="sr-only" htmlFor="cv-principles-text">Your principles</label>
@@ -81,6 +88,11 @@ export default function Principles() {
               <ol className="cv-rules">{rules.map((r, i) => <li key={i}><b>{i + 1}</b><span>{r}</span></li>)}</ol>
             ) : <p className="muted">Nothing yet. Buffet will judge every idea against these, rule by rule.</p>}
           </Panel>
+          {goals && (
+            <Panel title="Long-term goals (weighed, not checked)">
+              <p className="muted small cv-background">{goals}</p>
+            </Panel>
+          )}
           {bg && (
             <Panel title="Background (context, not checked)">
               <p className="muted small cv-background">{bg}</p>

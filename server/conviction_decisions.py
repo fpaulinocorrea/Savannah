@@ -73,27 +73,39 @@ class InvDecisionTrade(SQLModel, table=True):
 
 _MARKER = re.compile(r"^\s*(?:\d+[.)]|[-*•])\s+")
 _HEADING = re.compile(r"^\s*#")
-_BACKGROUND = re.compile(r"^\s*#+\s*background\b", re.I | re.M)
+_SECTION = re.compile(r"^\s*#+\s*(background|goals?)\b.*$", re.I | re.M)
 
 
-def _split_background(text: str) -> tuple[str, str]:
-    """(the rules part, the text under a '# Background' heading)."""
-    m = _BACKGROUND.search(text)
-    if not m:
-        return text, ""
-    rest = text[m.end():].split("\n", 1)  # drop the rest of the heading line
-    return text[:m.start()], rest[1].strip() if len(rest) > 1 else ""
+def _sections(text: str) -> tuple[str, str, str]:
+    """(the rules part, the text under '# Goals', the text under '# Background'), in any order.
+    Each special section runs until the next special heading; the rules are everything before the first."""
+    ms = list(_SECTION.finditer(text))
+    if not ms:
+        return text, "", ""
+    out = {"goals": [], "background": []}
+    for i, m in enumerate(ms):
+        end = ms[i + 1].start() if i + 1 < len(ms) else len(text)
+        key = "background" if m.group(1).lower() == "background" else "goals"
+        body = text[m.end():end].strip()
+        if body:
+            out[key].append(body)
+    return text[:ms[0].start()], "\n\n".join(out["goals"]), "\n\n".join(out["background"])
 
 
 def background(text: str) -> str:
     """Context for Buffet that is never numbered or checked: everything under '# Background'."""
-    return _split_background(text)[1]
+    return _sections(text)[2]
+
+
+def goals(text: str) -> str:
+    """Felipe's long-term goals, everything under '# Goals': weighed as goal fit, never checked by number."""
+    return _sections(text)[1]
 
 
 def rules(text: str) -> list[str]:
     """Each paragraph is a rule; with no blank lines at all, each line is one. List markers are dropped.
-    Lines starting with # are headings, never rules, and everything under '# Background' is context, not rules."""
-    text = _split_background(text)[0]
+    Lines starting with # are headings, never rules, and everything under '# Goals' or '# Background' is context, not rules."""
+    text = _sections(text)[0]
     text = "\n".join(line for line in text.splitlines() if not _HEADING.match(line)).strip()
     if not text:
         return []
@@ -110,6 +122,7 @@ def _principles_out(p: InvPrinciples | None, version_no: int) -> dict:
         "version": version_no if p else None, "id": p.id if p else None, "text": p.text if p else "",
         "saved_at": p.created_at.isoformat() if p else None, "rules": rules(p.text) if p else [],
         "background": background(p.text) if p else "",
+        "goals": goals(p.text) if p else "",
     }
 
 

@@ -14,7 +14,7 @@ from sqlmodel import Session, col, select
 from . import conviction_fundamentals as fundamentals
 from . import conviction_news as news
 from .conviction import Book, InvSecurity, InvTxn
-from .conviction_decisions import background, current_principles, decisions_for, rules
+from .conviction_decisions import background, current_principles, decisions_for, goals, rules
 
 INTENTIONS = ("buy", "add", "trim", "sell", "hold", "pass", "general")
 
@@ -40,6 +40,9 @@ def snapshot(db: Session, ticker: str, intention: str) -> str:
     lines = [f"Today is {today.isoformat()}.", f"Felipe wants to talk about: {intention}{' ' + ticker if ticker else ''}.", ""]
     lines.append("## Felipe's principles" + (" (none written yet: tell him to write them on the Principles page)" if not rl else ""))
     lines += [f"{i}. {r}" for i, r in enumerate(rl, 1)]
+    gl = goals(p.text) if p else ""
+    if gl:
+        lines += ["", "## Felipe's long-term goals (weigh every move for goal fit; not rules, never check them by number or fail a move on them)", gl]
     bg = background(p.text) if p else ""
     if bg:
         lines += ["", "## Felipe's background beliefs (context for how he thinks; not rules, never check them by number)", bg]
