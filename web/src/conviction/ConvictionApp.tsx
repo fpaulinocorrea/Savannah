@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react'
 import { Link, NavLink, Navigate, Route, Routes, useLocation, useSearchParams } from 'react-router-dom'
 import {
-  CalendarDays, ChartPie, Crosshair, Gauge, LayoutGrid, List, Newspaper, NotebookPen, RefreshCw, Scale, ScrollText, Sparkles, Settings as SettingsIcon, ArrowLeftRight,
+  CalendarDays, ChartPie, Crosshair, Gauge, LayoutGrid, List, Newspaper, NotebookPen, RefreshCw, Scale, ScrollText, Settings as SettingsIcon, ArrowLeftRight,
 } from 'lucide-react'
 import { ApiError } from '../api'
 import { cv, type CvStatus } from './cvApi'
@@ -17,7 +17,6 @@ import Targets from './Targets'
 import Decisions from './Decisions'
 import Principles from './Principles'
 import News from './News'
-import Horoscope from './Horoscope'
 import CvSettingsPage from './CvSettings'
 import './conviction.css'
 
@@ -37,7 +36,6 @@ const links = [
   { to: '/conviction/transactions', label: 'Transactions', icon: ArrowLeftRight, end: false },
   { to: '/conviction/goal', label: 'My goal', short: 'Goal', icon: Crosshair, end: false },
   { to: '/conviction/rebalance', label: 'Rebalancing', short: 'Rebalance', icon: Scale, end: false },
-  { to: '/conviction/horoscope', label: 'Horoscope', icon: Sparkles, end: false },
   { to: '/conviction/news', label: 'News', icon: Newspaper, end: false },
   { to: '/conviction/decisions', label: 'Decisions', icon: NotebookPen, end: false, badge: true },
   { to: '/conviction/principles', label: 'Principles', icon: ScrollText, end: false },
@@ -142,8 +140,6 @@ export default function ConvictionApp() {
               <Route path="transactions" element={<Transactions key={tick + account} />} />
               <Route path="goal" element={<Goal key={tick + account} />} />
               <Route path="rebalance" element={<Targets key={tick + account} />} />
-              <Route path="horoscope" element={<Horoscope />} />
-              <Route path="horoscope/:id" element={<Horoscope />} />
               <Route path="news" element={<News />} />
               <Route path="decisions" element={<Decisions key={tick} />} />
               <Route path="principles" element={<Principles />} />

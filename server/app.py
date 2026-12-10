@@ -9,7 +9,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 from sqlmodel import Session, select
 
-from . import VERSION, accounts_api, books_api, contractors, calendar_api, conviction, conviction_api, conviction_buffet, conviction_decisions, conviction_fundamentals, conviction_news, escrow, config, conversations, drafting, hooks, plaid, reports_api, scheduled, sync
+from . import VERSION, accounts_api, books_api, contractors, calendar_api, conviction, conviction_api, conviction_decisions, conviction_fundamentals, conviction_news, escrow, config, conversations, drafting, hooks, plaid, reports_api, scheduled, sync
 from .auth import (
     COOKIE,
     MIN_PASSWORD,
@@ -48,7 +48,6 @@ app.include_router(scheduled.router)
 app.include_router(conviction_api.router)
 app.include_router(conviction_decisions.router)
 app.include_router(conviction_news.router)
-app.include_router(conviction_buffet.router)
 
 
 def set_cookie(response: Response, token: str) -> None:

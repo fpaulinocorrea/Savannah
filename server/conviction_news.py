@@ -8,12 +8,13 @@ Where it comes from (all free):
 - Finnhub's crypto feed for coins you hold (recent only; there is no free crypto history).
 
 Each item gets two labels: sentiment (positive, neutral, negative) and importance (not
-important, normal, important, imminent threat). Claude Haiku labels everything first;
-items it marks important or worse are re-checked by Buffet's model (Sonnet). Labels you
-set yourself are never touched again.
+important, normal, important, imminent threat). The app itself never calls Claude: Buffet
+labels news locally with Claude Code (the news-labels skill, scripts/buffet.py), judging
+each item against Felipe's principles and portfolio, and writes the labels back here.
+Labels you set yourself are never touched again.
 
-The news run happens on weekdays at 9:30 New York time. The history is filled in a bit
-at a time in the background, and labeled through the Batch API at half price.
+The news run happens on weekdays at 9:30 New York time; the local labeling routine runs
+right after it. The history is filled in a bit at a time in the background.
 """
 
 import asyncio
@@ -23,7 +24,6 @@ import re
 from datetime import date, datetime, time as dtime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
-import anthropic
 import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
@@ -32,22 +32,13 @@ from sqlmodel import Field, Session, SQLModel, col, func, select
 from .auth import require_login
 from .conviction import InvHolding, InvSecurity
 from .db import engine, get_setting, set_setting, utcnow
-from .reply_skills import SKILLS_DIR, _section
 
 log = logging.getLogger("savannah.conviction.news")
 router = APIRouter(prefix="/api/conviction")
 
 NY = ZoneInfo("America/New_York")
-TRIAGE_MODEL = "claude-haiku-5-5"
-RECHECK_MODEL = "claude-sonnet-5-5"  # Buffet's model
-PRICE = {TRIAGE_MODEL: (0.10, 0.50), RECHECK_MODEL: (2.00, 10.00)}  # $ per million tokens, in / out
 FINNHUB_YEARS = 1
 TOTAL_YEARS = 3
-CHUNK = 25  # news items per Claude request
-BATCH_OVER = 150  # more pending than this goes through the Batch API
-CAP_USD = 20.0  # labeling stops here until you raise it in Settings
-EST_PER_ITEM = {TRIAGE_MODEL: 0.00005, RECHECK_MODEL: 0.0009}  # $ per item at full price, measured Dec 8
-RECHECK_SINCE = datetime(2026, 12, 1, tzinfo=timezone.utc)  # older news keeps Haiku's labels: no Buffet re-check
 SENTIMENTS = ("positive", "neutral", "negative")
 IMPORTANCE = ("not_important", "normal", "important", "imminent_threat")
 SEC_UA = "Conviction/1.0 (personal portfolio app)"
@@ -119,18 +110,6 @@ def _save_keys(db: Session, v: dict) -> None:
     set_setting(db, "conviction_news", json.dumps(v))
     db.commit()
 
-
-def _add_usage(db: Session, model: str, usage, batch: bool) -> None:
-    if not usage:
-        return
-    pin, pout = PRICE.get(model, (0, 0))
-    cache = getattr(usage, "cache_read_input_tokens", 0) or 0
-    dollars = ((usage.input_tokens or 0) * pin + cache * pin * 0.1 + (usage.output_tokens or 0) * pout) / 1e6
-    if batch:
-        dollars /= 2
-    v = keys(db)
-    v["spent_usd"] = round(v.get("spent_usd", 0) + dollars, 6)
-    _save_keys(db, v)
 
 
 # ---------- which tickers ----------
@@ -384,184 +363,37 @@ async def backfill_step(db: Session, rows: list[InvNewsTicker], client: httpx.As
     return more and any(not r.massive_done for r in rows if not _is_coin(db, r.ticker))
 
 
-# ---------- labeling ----------
+# ---------- labeling (done locally by Buffet in Claude Code) ----------
 
 
-def analyst_guide() -> str:
-    """Only the parts of the two skills that help judge one news item."""
-    try:
-        e = (SKILLS_DIR / "earnings-analysis" / "SKILL.md").read_text(encoding="utf-8")
-        c = (SKILLS_DIR / "catalyst-calendar" / "SKILL.md").read_text(encoding="utf-8")
-        return (_section(e, "## Critical Requirements").split("### 3.")[0] + "\n\n"
-                + _section(c, "### Step 2: Gather Catalysts").split("### Step 3")[0].strip() + "\n\n" + _section(c, "## Important Notes"))
-    except (OSError, ValueError):
-        return ""
+def pending(db: Session, limit: int = 200, recent_days: int | None = None) -> list[InvNews]:
+    """Unlabeled news, newest first, for the local labeling routine."""
+    q = select(InvNews).where(InvNews.importance == "")
+    if recent_days:
+        q = q.where(InvNews.published_at >= utcnow() - timedelta(days=recent_days))
+    return list(db.exec(q.order_by(InvNews.published_at.desc(), InvNews.id.desc()).limit(limit)).all())
 
 
-def _system(final: bool) -> str:
-    who = ("You are Buffet, a strict long-term investor, double-checking your analyst's labels on news that looked important."
-           if final else "You are the news analyst for Buffet, a strict long-term investor who owns businesses for many years.")
-    return f"""{who}
-For each news item, label it for an owner who holds this company for 5+ years and ignores daily price noise.
-
-Importance:
-- not_important: price-move recaps, "stocks to buy" lists, analyst price-target tweaks, options activity, market wrap-ups, articles where this company is only mentioned in passing, opinion pieces with no new facts, routine filings (exhibits only, vote results with no surprise).
-- normal: real news about the company with little effect on long-term value: product updates, small deals, conference talks, ordinary insider sales, routine 8-Ks.
-- important: can change long-term value or the reason to own it: quarterly results and guidance, a big acquisition or sale, CEO or CFO change, large contracts or losing one, major regulation or litigation, dividend or buyback changes, a new strategy.
-- imminent_threat: serious danger to the investment soon: fraud, restatement (8-K item 4.02), auditor resigning, bankruptcy or debt acceleration (1.03, 2.04), delisting (3.01), a ban or export rule hitting core revenue, losing the biggest customer, a sudden exit of the CEO amid scandal, a dividend cut.
-Most items are not_important or normal. Reserve important for news that matters a year from now, and imminent_threat for real danger.
-
-Sentiment is for a long-term owner of this company (not for the stock price today): positive, neutral or negative. Not about this company: neutral.
-reason: at most 15 words, plain and concrete.
-
-Background on what moves a business (from the research team's playbook; use it only to judge, not as an output format):
-<playbook>
-{analyst_guide()}
-</playbook>"""
-
-
-SCHEMA = {
-    "type": "object",
-    "properties": {"items": {"type": "array", "items": {
-        "type": "object",
-        "properties": {"n": {"type": "integer"}, "sentiment": {"type": "string", "enum": list(SENTIMENTS)},
-                       "importance": {"type": "string", "enum": list(IMPORTANCE)}, "reason": {"type": "string"}},
-        "required": ["n", "sentiment", "importance", "reason"], "additionalProperties": False}}},
-    "required": ["items"], "additionalProperties": False,
-}
-
-
-def _prompt(items: list[InvNews]) -> str:
-    lines = []
-    for n, i in enumerate(items, 1):
-        lines.append(f"[{n}] {i.ticker} · {i.published_at:%Y-%m-%d} · {i.source}\n{i.headline}\n{i.summary[:400]}")
-    return "Label each item. Reply with one entry per item number.\n\n" + "\n\n".join(lines)
-
-
-def _params(model: str, items: list[InvNews], final: bool) -> dict:
-    return {
-        "model": model, "max_tokens": 4000,
-        "system": [{"type": "text", "text": _system(final), "cache_control": {"type": "ephemeral"}}],
-        "messages": [{"role": "user", "content": _prompt(items)}],
-        "output_config": {"effort": "low", "format": {"type": "json_schema", "schema": SCHEMA}},
-    }
-
-
-def _apply_labels(db: Session, items: list[InvNews], text: str, final: bool) -> None:
-    try:
-        got = {e["n"]: e for e in json.loads(text).get("items", [])}
-    except ValueError:
-        got = {}
-    who = "buffet" if final else "ai"
-    for n, i in enumerate(items, 1):
-        e = got.get(n)
-        i.batch_id = i.batch_ref = ""
-        if e:
-            if i.sentiment_by != "you":
-                i.sentiment, i.sentiment_by = e["sentiment"], who
-            if i.importance_by != "you":
-                i.importance, i.importance_by = e["importance"], who
-            i.reason = e["reason"][:200]
+def apply_labels(db: Session, labels: list[dict], who: str = "buffet") -> int:
+    """Save labels [{id, sentiment, importance, reason}]. Labels you set yourself are kept."""
+    done = 0
+    for e in labels:
+        i = db.get(InvNews, int(e["id"]))
+        if not i or e.get("sentiment") not in SENTIMENTS or e.get("importance") not in IMPORTANCE:
+            continue
+        if i.sentiment_by != "you":
+            i.sentiment, i.sentiment_by = e["sentiment"], who
+        if i.importance_by != "you":
+            i.importance, i.importance_by = e["importance"], who
+        i.reason = str(e.get("reason", ""))[:200]
         db.add(i)
+        done += 1
     db.commit()
-
-
-def _pending(db: Session, final: bool, limit: int, recent: bool = False) -> list[InvNews]:
-    q = select(InvNews).where(InvNews.batch_id == "")
-    if recent:
-        q = q.where(InvNews.published_at >= utcnow() - timedelta(days=7))
-    if final:
-        # Buffet re-checks only news from this week on; Haiku's labels stand for the older history (Felipe, Dec 8).
-        q = q.where(InvNews.importance_by == "ai", col(InvNews.importance).in_(["important", "imminent_threat"]),
-                    InvNews.published_at >= RECHECK_SINCE)
-    else:
-        q = q.where(InvNews.importance == "")
-    return list(db.exec(q.order_by(InvNews.id).limit(limit)).all())
-
-
-async def label(db: Session, recent: bool = False) -> None:
-    """Label what's waiting: right away when it's a few (or from this week), through the Batch API when it's many.
-
-    recent=True labels only this week's news, right away, so the daily run is ready in minutes.
-    """
-    key = get_setting(db, "claude_key")
-    if not key:
-        return
-    client = anthropic.AsyncAnthropic(api_key=key)
-    try:
-        for final, model in ((False, TRIAGE_MODEL), (True, RECHECK_MODEL)):
-            waiting = _pending(db, final, 100_000, recent)
-            if not waiting:
-                continue
-            k = keys(db)
-            cap = k.get("cap_usd", CAP_USD)
-            batch = len(waiting) > BATCH_OVER and not recent
-            fits = int((cap - k.get("spent_usd", 0)) / (EST_PER_ITEM[model] / (2 if batch else 1)))
-            if fits < len(waiting):
-                state["last_error"] = f"Labeling paused: it would pass your ${cap:.0f} limit. Raise it in Settings."
-                waiting = waiting[: max(0, fits)]
-                if not waiting:
-                    continue
-            if batch:
-                await _send_batch(db, client, waiting, final, model)
-                continue
-            for s in range(0, len(waiting), CHUNK):
-                chunk = waiting[s : s + CHUNK]
-                state["step"] = f"Labeling news ({s + len(chunk)} of {len(waiting)})"
-                res = await client.messages.create(**_params(model, chunk, final))
-                _add_usage(db, model, res.usage, batch=False)
-                text = next((b.text for b in res.content if b.type == "text"), "{}")
-                _apply_labels(db, chunk, text, final)
-    except anthropic.APIError as e:
-        state["last_error"] = f"Labeling stopped: {e}"
-        log.warning("news labeling: %s", e)
-    finally:
-        await client.close()
-
-
-async def _send_batch(db: Session, client: anthropic.AsyncAnthropic, items: list[InvNews], final: bool, model: str) -> None:
-    for start in range(0, len(items), 10_000 * CHUNK):
-        part = items[start : start + 10_000 * CHUNK]
-        chunks = [part[s : s + CHUNK] for s in range(0, len(part), CHUNK)]
-        reqs = [{"custom_id": f"{'r' if final else 't'}{n}", "params": _params(model, c, final)} for n, c in enumerate(chunks)]
-        state["step"] = f"Sending {len(part)} news items to be labeled at half price"
-        b = await client.messages.batches.create(requests=reqs)
-        for n, c in enumerate(chunks):
-            for i in c:
-                i.batch_id, i.batch_ref = b.id, f"{'r' if final else 't'}{n}"
-                db.add(i)
-        db.commit()
-        log.info("news batch %s: %d items", b.id, len(part))
-
-
-async def collect_batches(db: Session) -> None:
-    key = get_setting(db, "claude_key")
-    ids = set(db.exec(select(InvNews.batch_id).where(InvNews.batch_id != "").distinct()).all())
-    if not key or not ids:
-        return
-    client = anthropic.AsyncAnthropic(api_key=key)
-    try:
-        for bid in ids:
-            b = await client.messages.batches.retrieve(bid)
-            if b.processing_status != "ended":
-                continue
-            state["step"] = "Saving labels from the batch"
-            async for r in await client.messages.batches.results(bid):
-                items = list(db.exec(select(InvNews).where(InvNews.batch_id == bid, InvNews.batch_ref == r.custom_id).order_by(InvNews.id)).all())
-                final = r.custom_id.startswith("r")
-                if r.result.type == "succeeded":
-                    msg = r.result.message
-                    _add_usage(db, RECHECK_MODEL if final else TRIAGE_MODEL, msg.usage, batch=True)
-                    _apply_labels(db, items, next((x.text for x in msg.content if x.type == "text"), "{}"), final)
-                else:  # errored or expired: back in the queue
-                    for i in items:
-                        i.batch_id = i.batch_ref = ""
-                        db.add(i)
-                    db.commit()
-    except anthropic.APIError as e:
-        log.warning("news batch results: %s", e)
-    finally:
-        await client.close()
+    if done:
+        v = keys(db)
+        v["last_labeled_at"] = utcnow().isoformat()
+        _save_keys(db, v)
+    return done
 
 
 # ---------- the schedule ----------
@@ -585,10 +417,8 @@ async def run(daily: bool) -> None:
                     return
                 rows = active(db)
                 async with httpx.AsyncClient(timeout=40) as client:
-                    await collect_batches(db)
                     if daily:
                         await fetch_recent(db, rows, client)
-                        await label(db, recent=True)
                         v = keys(db)
                         v["last_daily"] = datetime.now(NY).date().isoformat()
                         v["last_run_at"] = utcnow().isoformat()
@@ -597,7 +427,6 @@ async def run(daily: bool) -> None:
                     v = keys(db)
                     v["backfilling"] = more
                     _save_keys(db, v)
-                await label(db)
         except Exception as e:
             state["last_error"] = str(e)
             log.exception("news run")
@@ -620,7 +449,7 @@ async def watcher() -> None:
 def _item(i: InvNews) -> dict:
     return {"id": i.id, "ticker": i.ticker, "security_id": i.security_id, "published_at": i.published_at.isoformat(), "provider": i.provider,
             "source": i.source, "headline": i.headline, "summary": i.summary, "url": i.url, "sentiment": i.sentiment, "importance": i.importance,
-            "sentiment_by": i.sentiment_by, "importance_by": i.importance_by, "reason": i.reason, "labeling": bool(i.batch_id)}
+            "sentiment_by": i.sentiment_by, "importance_by": i.importance_by, "reason": i.reason}
 
 
 @router.get("/news")
@@ -658,9 +487,9 @@ def news_status(db: Session) -> dict:
     rows = active(db)
     held = held_tickers(db)
     return {
-        "finnhub": bool(k.get("finnhub_key")), "massive": bool(k.get("massive_key")), "claude": bool(get_setting(db, "claude_key")),
+        "finnhub": bool(k.get("finnhub_key")), "massive": bool(k.get("massive_key")),
         "running": state["running"], "step": state["step"], "last_error": state["last_error"],
-        "last_run_at": k.get("last_run_at"), "backfilling": k.get("backfilling", True), "spent_usd": round(k.get("spent_usd", 0), 2), "cap_usd": k.get("cap_usd", CAP_USD),
+        "last_run_at": k.get("last_run_at"), "last_labeled_at": k.get("last_labeled_at"), "backfilling": k.get("backfilling", True),
         "unlabeled": db.exec(select(func.count()).select_from(InvNews).where(InvNews.importance == "")).one(),
         "tickers": [{"ticker": r.ticker, "held": r.ticker in held, "watch": r.watch, "watch_source": r.watch_source,
                      "since": _since(r), "coin": _is_coin(db, r.ticker)} for r in sorted(rows, key=lambda r: r.ticker)],
@@ -746,15 +575,13 @@ def remove_watch(ticker: str, db: Session = Depends(require_login)):
 class KeysBody(BaseModel):
     finnhub_key: str | None = None
     massive_key: str | None = None
-    cap_usd: float | None = None
 
 
 @router.get("/news/settings")
 def news_settings(db: Session = Depends(require_login)):
     k = keys(db)
     mask = lambda s: f"••••{s[-4:]}" if s else ""  # noqa: E731
-    return {"finnhub_key": mask(k.get("finnhub_key", "")), "massive_key": mask(k.get("massive_key", "")),
-            "spent_usd": round(k.get("spent_usd", 0), 2), "cap_usd": k.get("cap_usd", CAP_USD)}
+    return {"finnhub_key": mask(k.get("finnhub_key", "")), "massive_key": mask(k.get("massive_key", ""))}
 
 
 @router.put("/news/settings")
@@ -764,8 +591,6 @@ async def save_news_settings(body: KeysBody, db: Session = Depends(require_login
         v = getattr(body, name)
         if v is not None and not v.startswith("••••"):
             k[name] = v.strip()
-    if body.cap_usd is not None:
-        k["cap_usd"] = max(0.0, float(body.cap_usd))
     _save_keys(db, k)
     _kick()
     return news_settings(db)

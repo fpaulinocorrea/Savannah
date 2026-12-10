@@ -53,7 +53,7 @@ export function NewsRow({ item, showTicker = true, onChange }: { item: NewsItem;
               {item.importance_by === 'you' && item.sentiment_by === 'you' ? 'Set by you' : <><b>{BY[item.importance_by] ?? 'AI'}:</b> {item.reason}</>}
             </span>
           </>
-        ) : <span className="muted small">{item.labeling ? 'Being labeled…' : 'Waiting to be labeled'}</span>}
+        ) : <span className="muted small">Waiting to be labeled</span>}
         {err && <span className="error small" role="alert">{err}</span>}
       </div>
     </li>
@@ -101,12 +101,11 @@ function Watchlist({ status, onStatus }: { status: NewsStatus; onStatus: (s: New
 
 function StatusLine({ s }: { s: NewsStatus }) {
   if (!s.finnhub && !s.massive) return <p className="cv-note">Add your free Finnhub and Massive keys in <Link to="/conviction/settings">Settings</Link> to start collecting news.</p>
-  if (!s.claude) return <p className="cv-banner">News is being collected, but labeling needs Claude. Connect it in <Link to="/settings">Savannah Settings</Link>.</p>
   return (
     <p className="muted small cv-news-status" role="status">
       {s.running ? (s.step || 'Working…') : s.backfilling ? 'Filling in older news a few minutes at a time.' : 'History complete.'}
-      {s.unlabeled > 0 && ` ${s.unlabeled.toLocaleString()} items waiting to be labeled.`}
-      {` Labeling has cost $${s.spent_usd.toFixed(2)} of your $${s.cap_usd.toFixed(0)} limit.`}
+      {s.unlabeled > 0 && ` ${s.unlabeled.toLocaleString()} items waiting for Buffet to label them on this computer.`}
+      {s.last_labeled_at && ` Last labeled ${new Date(s.last_labeled_at).toLocaleString()}.`}
       {s.last_error && <span className="error"> {s.last_error}</span>}
     </p>
   )
@@ -178,7 +177,7 @@ export default function News() {
             <input className="cv-search" type="search" placeholder="Search headlines" aria-label="Search headlines" value={q} onChange={(e) => setQ(e.target.value)} />
           </div>
           {data.items.length === 0 ? (
-            <p className="muted">{s.unlabeled > 0 && imp ? 'Nothing labeled like this yet. Labeling is still running.' : 'No news matches.'}</p>
+            <p className="muted">{s.unlabeled > 0 && imp ? 'Nothing labeled like this yet. Buffet labels new news after each morning run.' : 'No news matches.'}</p>
           ) : (
             <ul className="cv-news">{data.items.map((i) => <NewsRow key={i.id} item={i} showTicker={!ticker} onChange={update} />)}</ul>
           )}
