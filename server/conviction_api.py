@@ -1,6 +1,7 @@
 """Conviction routes: /api/conviction/*."""
 
 import asyncio
+import time
 from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -10,6 +11,7 @@ from sqlmodel import Session, select
 from . import conviction as cv
 from . import conviction_decisions, conviction_prices, plaid
 from .auth import require_login
+from .db import engine
 
 router = APIRouter(prefix="/api/conviction")
 _tasks: set[asyncio.Task] = set()
@@ -440,3 +442,52 @@ def set_target(security_id: str, body: TargetBody, db: Session = Depends(require
     db.add(t)
     db.commit()
     return {"ok": True}
+
+
+# ---------- find the dip ----------
+
+DIP_WINDOWS = (10, 50, 100, 200)
+_dip_fill_at = -1e9
+
+
+@router.get("/dip")
+async def find_the_dip(account: str = "", db: Session = Depends(require_login)):
+    """Each holding's price now against its simple moving average over the last 10/50/100/200 trading days,
+    from the daily closes Conviction already keeps. Cash, bonds and your own assets are left out."""
+    b = cv.Book(db, account)
+    pos = [p for p in b.positions() if not p["is_cash"] and not p["id"].startswith("asset:") and p["kind"] != "Bonds"]
+    cats = {c.id: c for c in db.exec(select(cv.InvCategory)).all()}
+    tg = {t.security_id: t for t in db.exec(select(cv.InvTarget)).all()}
+    today = date.today()
+    rows, missing = [], False
+    for p in pos:
+        hist = db.exec(select(cv.InvPrice).where(cv.InvPrice.security_id == p["id"], cv.InvPrice.day <= today)
+                       .order_by(cv.InvPrice.day.desc()).limit(max(DIP_WINDOWS))).all()
+        closes = [r.price for r in hist if r.price > 0]
+        now = p["price"] or (closes[0] if closes else 0)
+        if hist and hist[0].day < today and now:
+            closes = [now] + closes[: max(DIP_WINDOWS) - 1]  # today counts, at the current price
+        vs = {}
+        for n in DIP_WINDOWS:
+            if len(closes) >= n and now:
+                sma = sum(closes[:n]) / n
+                vs[str(n)] = round((now / sma - 1) * 100, 2)
+            else:
+                vs[str(n)] = None
+        if len(closes) < max(DIP_WINDOWS):
+            missing = True
+        t = tg.get(p["id"])
+        cat = cats.get(t.category_id) if t and t.category_id else None
+        target = (cat.target_pct * t.target_pct / 100 if cat else t.target_pct) if t else 0
+        rows.append({"id": p["id"], "ticker": p["ticker"], "name": p["name"], "kind": p["kind"], "price": now,
+                     "weight_pct": p["weight_pct"], "target_pct": round(target, 2), "vs_sma": vs})
+    global _dip_fill_at
+    if missing and time.monotonic() - _dip_fill_at > 6 * 3600:  # fetch missing history at most every few hours
+        _dip_fill_at = time.monotonic()
+        _background(_fill_prices())
+    return {"holdings": rows, "windows": list(DIP_WINDOWS)}
+
+
+async def _fill_prices() -> None:
+    with Session(engine) as db:
+        await conviction_prices.backfill_all(db)

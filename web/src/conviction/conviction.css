@@ -518,3 +518,17 @@ a.cv-chart-text { color: var(--bark); }
 [data-cv-hide-usd] .cv .cv-usd-svg { filter: blur(6px); }
 .cv-usd-btn { position: relative; }
 .cv-usd-btn.is-off::after { content: ""; position: absolute; left: 7px; right: 7px; top: 50%; height: 1.5px; background: currentColor; transform: rotate(-45deg); }
+
+/* Find the dip */
+.cv-dip-tools { align-items: flex-start; }
+.cv-dip-sub { margin: 0; font-size: 14px; }
+.cv-info { cursor: help; border-radius: 4px; }
+.cv-info:focus-visible { outline: 2px solid var(--invest); outline-offset: 1px; }
+.cv-dip-vs { display: inline-flex; gap: 8px; align-items: center; }
+.cv-dip-chart .cv-grid { stroke: var(--line); stroke-width: 1; stroke-dasharray: 3 4; }
+.cv-dip-tick { font-size: 11px; fill: var(--stone); text-anchor: end; }
+.cv-dip-bar { fill: var(--gold); }
+.cv-table th.is-picked, .cv-table td.is-picked { background: var(--surface-2); }
+.cv-dip-pager { justify-content: flex-start; }
+.cv-pager-go { display: inline-flex; gap: 8px; margin-left: auto; }
+.cv-dip-table td:first-child a { display: block; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
