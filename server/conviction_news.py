@@ -385,7 +385,8 @@ def apply_labels(db: Session, labels: list[dict], who: str = "buffet") -> int:
             i.sentiment, i.sentiment_by = e["sentiment"], who
         if i.importance_by != "you":
             i.importance, i.importance_by = e["importance"], who
-        i.reason = str(e.get("reason", ""))[:200]
+        if str(e.get("reason", "")).strip():  # no reason given (routine labels): keep the old one
+            i.reason = str(e["reason"]).strip()[:200]
         db.add(i)
         done += 1
     db.commit()
