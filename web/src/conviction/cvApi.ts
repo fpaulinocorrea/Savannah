@@ -111,7 +111,7 @@ export type NewsStatus = {
 export type NewsList = { items: NewsItem[]; more: boolean; counts: Record<string, number>; status: NewsStatus }
 export type NewsMarker = { id: number; date: string; importance: 'important' | 'imminent_threat'; sentiment: Sentiment | ''; headline: string; source: string; url: string }
 export type NewsFilter = { ticker?: string; importance?: string; sentiment?: string; q?: string; before?: string; limit?: number }
-export type DipRow = { id: string; ticker: string; name: string; kind: string; price: number; weight_pct: number; target_pct: number; vs_sma: Record<string, number | null> }
+export type DipRow = { id: string; ticker: string; name: string; kind: string; price: number; weight_pct: number; target_pct: number; vs_sma: Record<string, number | null>; excluded: boolean }
 export type Targets = { categories: Category[]; holdings: TargetRow[]; total_cents: number; plan: PlanRow[] }
 
 const q = (account: string) => (account ? `?account=${encodeURIComponent(account)}` : '')
@@ -138,6 +138,7 @@ export const cv = {
   changeAsset: (id: number, a: AssetInput) => request('PUT', `/conviction/assets/${id}`, a),
   deleteAsset: (id: number) => request('DELETE', `/conviction/assets/${id}`),
   dip: (a: string) => request<{ holdings: DipRow[]; windows: number[] }>('GET', `/conviction/dip${q(a)}`),
+  setDipExcluded: (ids: string[], excluded: boolean) => request<{ ids: string[] }>('PUT', '/conviction/dip/excluded', { ids, excluded }),
   targets: (a: string, amount_cents = 0) => request<Targets>('GET', `/conviction/targets?account=${encodeURIComponent(a)}&amount_cents=${amount_cents}`),
   addCategory: (name: string, target_pct: number) => request('POST', '/conviction/categories', { name, target_pct }),
   changeCategory: (id: number, name: string, target_pct: number) => request('PUT', `/conviction/categories/${id}`, { name, target_pct }),

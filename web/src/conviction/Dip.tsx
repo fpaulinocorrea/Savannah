@@ -1,4 +1,6 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { SlidersHorizontal } from 'lucide-react'
+import type { ApiError } from '../api'
 import { Link, useSearchParams } from 'react-router-dom'
 import { cv, pct, usd, type DipRow } from './cvApi'
 import { useCv } from './ConvictionApp'
@@ -93,7 +95,21 @@ export default function Dip() {
     setPage(0)
   }
 
-  const shown = useMemo(() => (data?.holdings ?? []).filter((r) => !hideNoAlloc || r.target_pct > 0), [data, hideNoAlloc])
+  // Symbols you left out of this page: saved on the server, changed here at once so the boxes feel instant.
+  const [out, setOut] = useState<Set<string>>(new Set())
+  const [picking, setPicking] = useState(false)
+  const [saveError, setSaveError] = useState('')
+  useEffect(() => { if (data) setOut(new Set(data.holdings.filter((r) => r.excluded).map((r) => r.id))) }, [data])
+  const leaveOut = (ids: string[], excluded: boolean) => {
+    const before = out
+    const next = new Set(out)
+    ids.forEach((id) => (excluded ? next.add(id) : next.delete(id)))
+    setOut(next)
+    setSaveError('')
+    cv.setDipExcluded(ids, excluded).catch((e: ApiError) => { setOut(before); setSaveError(e.message) })
+  }
+
+  const shown = useMemo(() => (data?.holdings ?? []).filter((r) => !out.has(r.id) && (!hideNoAlloc || r.target_pct > 0)), [data, hideNoAlloc, out])
   const rows = useMemo(() => {
     const col = COLS.find((c) => c.key === sortKey) ?? COLS[0]
     const f = find.toLowerCase()
@@ -132,8 +148,29 @@ export default function Dip() {
               <input type="checkbox" checked={hideNoAlloc} onChange={(e) => set({ alloc: e.target.checked ? '1' : '' })} />
               Hide no allocation
             </label>
+            <button className="btn btn-small" aria-expanded={picking} aria-controls="cv-dip-pick" onClick={() => setPicking(!picking)}>
+              <SlidersHorizontal size={16} aria-hidden="true" /> Leave out{out.size ? ` (${out.size})` : ''}
+            </button>
           </div>
         </div>
+        {picking && (
+          <fieldset id="cv-dip-pick" className="cv-dip-pick">
+            <legend>Tick the symbols you don’t want on this page. Saved for every account.</legend>
+            <div className="cv-dip-pick-list">
+              {[...data.holdings].sort((a, b) => (a.ticker || a.name).localeCompare(b.ticker || b.name)).map((r) => (
+                <label key={r.id} className="cv-check" title={r.name}>
+                  <input type="checkbox" checked={out.has(r.id)} onChange={(e) => leaveOut([r.id], e.target.checked)} />
+                  <span><b>{r.ticker || r.name}</b>{r.ticker && <small className="muted"> {r.name}</small>}</span>
+                </label>
+              ))}
+            </div>
+            <div className="cv-dip-pick-foot">
+              {out.size > 0 && <button className="btn btn-small" onClick={() => leaveOut([...out], false)}>Bring all back</button>}
+              <button className="btn btn-small" onClick={() => setPicking(false)}>Done</button>
+            </div>
+          </fieldset>
+        )}
+        {saveError && <p className="cv-banner" role="alert">Couldn’t save that: {saveError}</p>}
         <DipChart rows={shown} w={w} />
       </Panel>
       <Panel>
@@ -142,7 +179,7 @@ export default function Dip() {
           <input className="cv-search" type="search" placeholder="Search…" value={find} onChange={(e) => set({ q: e.target.value })} aria-label="Find a holding" />
         </div>
         {rows.length === 0 ? (
-          <p className="cv-state muted">{data.holdings.length ? 'Nothing matches. Clear the search or untick Hide no allocation.' : 'No holdings with a price yet. They come in with the first sync.'}</p>
+          <p className="cv-state muted">{data.holdings.length ? out.size ? 'Nothing matches. Clear the search, untick Hide no allocation, or bring back symbols you left out.' : 'Nothing matches. Clear the search or untick Hide no allocation.' : 'No holdings with a price yet. They come in with the first sync.'}</p>
         ) : (
           <>
             <div className="cv-table-wrap">

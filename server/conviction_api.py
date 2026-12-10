@@ -1,6 +1,7 @@
 """Conviction routes: /api/conviction/*."""
 
 import asyncio
+import json
 import time
 from datetime import date
 
@@ -11,7 +12,7 @@ from sqlmodel import Session, select
 from . import conviction as cv
 from . import conviction_decisions, conviction_prices, plaid
 from .auth import require_login
-from .db import engine
+from .db import engine, get_setting, set_setting
 
 router = APIRouter(prefix="/api/conviction")
 _tasks: set[asyncio.Task] = set()
@@ -459,6 +460,7 @@ async def find_the_dip(account: str = "", db: Session = Depends(require_login)):
     cats = {c.id: c for c in db.exec(select(cv.InvCategory)).all()}
     tg = {t.security_id: t for t in db.exec(select(cv.InvTarget)).all()}
     today = date.today()
+    left_out = _dip_excluded(db)
     rows, missing = [], False
     for p in pos:
         hist = db.exec(select(cv.InvPrice).where(cv.InvPrice.security_id == p["id"], cv.InvPrice.day <= today)
@@ -480,12 +482,37 @@ async def find_the_dip(account: str = "", db: Session = Depends(require_login)):
         cat = cats.get(t.category_id) if t and t.category_id else None
         target = (cat.target_pct * t.target_pct / 100 if cat else t.target_pct) if t else 0
         rows.append({"id": p["id"], "ticker": p["ticker"], "name": p["name"], "kind": p["kind"], "price": now,
-                     "weight_pct": p["weight_pct"], "target_pct": round(target, 2), "vs_sma": vs})
+                     "weight_pct": p["weight_pct"], "target_pct": round(target, 2), "vs_sma": vs,
+                     "excluded": p["id"] in left_out})
     global _dip_fill_at
     if missing and time.monotonic() - _dip_fill_at > 6 * 3600:  # fetch missing history at most every few hours
         _dip_fill_at = time.monotonic()
         _background(_fill_prices())
     return {"holdings": rows, "windows": list(DIP_WINDOWS)}
+
+
+DIP_EXCLUDED = "conviction_dip_excluded"
+
+
+def _dip_excluded(db: Session) -> set[str]:
+    try:
+        return set(json.loads(get_setting(db, DIP_EXCLUDED) or "[]"))
+    except ValueError:
+        return set()
+
+
+class DipExcluded(BaseModel):
+    ids: list[str]
+    excluded: bool
+
+
+@router.put("/dip/excluded")
+def set_dip_excluded(body: DipExcluded, db: Session = Depends(require_login)):
+    """Leave securities out of Find the dip, or bring them back. Kept for every account view."""
+    left_out = _dip_excluded(db)
+    left_out = left_out | set(body.ids) if body.excluded else left_out - set(body.ids)
+    set_setting(db, DIP_EXCLUDED, json.dumps(sorted(left_out)))
+    return {"ids": sorted(left_out)}
 
 
 async def _fill_prices() -> None:
