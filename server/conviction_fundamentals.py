@@ -10,6 +10,7 @@ first if its numbers are more than a week old.
 """
 
 import asyncio
+import math
 import logging
 from datetime import date, datetime, timedelta, timezone
 
@@ -77,13 +78,25 @@ def _yf_years(ticker: str) -> list[dict]:
         shares.index = shares.index.tz_localize(None)
     except Exception:
         shares = None
+    # Yahoo's closes are split-adjusted but its share counts are not: undo later splits so price x shares is that day's market cap
+    splits = t.splits
+    splits = splits[splits > 0] if splits is not None else pd.Series(dtype=float)
+    if getattr(splits.index, "tz", None) is not None:
+        splits.index = splits.index.tz_localize(None)
     for day, row in years.items():
         ts = pd.Timestamp(day)
         before = close[close.index <= ts] if not close.empty else close
-        row["price"] = float(before.iloc[-1]) if not before.empty else None
+        later = float(splits[splits.index > ts].prod()) if not splits.empty else 1.0
+        row["price"] = float(before.iloc[-1]) * later if not before.empty else None
         if shares is not None and not shares.empty:
             s = shares[shares.index <= ts]
-            row["shares"] = float(s.iloc[-1]) if not s.empty else None
+            if not s.empty:
+                # Yahoo's share history mixes bases: some dates already count later splits. Before a split the true
+                # count is near today's / later, so take whichever reading is closer to that (buybacks move it by %, splits by x).
+                raw, expect = float(s.iloc[-1]), float(shares.iloc[-1]) / later
+                row["shares"] = min((raw, raw / later), key=lambda v: abs(math.log(v / expect))) if raw > 0 and expect > 0 else raw
+            else:  # no reading that early: today's count on that day's basis (ignores buybacks since)
+                row["shares"] = float(shares.iloc[-1]) / later
     return [{"fiscal_end": d, **r} for d, r in sorted(years.items())]
 
 

@@ -36,7 +36,7 @@ uv run python scripts/buffet.py context TICKER INTENTION --metrics
 
 1. **Understand the move.** What, how much, and why now? If the why is missing, ask for it in one line before anything else.
 2. **Principles first.** Every rule that applies, by number: ✓ or ✗ with one line. A compact markdown list.
-   - The buy rule needs **that asset's own Fear & Greed reading**: search the web for it (e.g. "NVDA fear and greed index"; for BTC the crypto Fear & Greed index). Never CNN's market-wide index. Give the number, band, source and date; if there is no reading from the last 3 days, say so and never guess.
+   - Fear & Greed under the buy rule: **required for BTC** (the crypto Fear & Greed index must be in Extreme Fear); **a plus for stocks**, never a reason to fail them. Search the web for that asset's own reading (e.g. "NVDA fear and greed index"), never CNN's market-wide index. Give the number, band, source and date; if there is no reading from the last 3 days, say so and never guess. Always quote the rule text from the loaded principles, which win over this note.
 3. **The business.** Does he understand it? The moat, and is it widening or shrinking? Skip for BTC (a reserve of value under his rules, not a business).
 4. **The price.** Sensible for what he gets? A wonderful business at a silly price is still a bad purchase.
 5. **The portfolio.** Weight before and after, concentration, how it fits; the position count as his rule counts it.

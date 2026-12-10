@@ -152,7 +152,7 @@ def _yf_rule_metrics(ticker: str) -> dict:
     # dividends
     divs = t.dividends  # full history, not just 10 years
     divs = divs[divs > 0] if divs is not None else pd.Series(dtype=float)
-    if not divs.empty:
+    if getattr(divs.index, "tz", None) is not None:  # empty too: yfinance keeps the timezone on no-dividend series
         divs.index = divs.index.tz_localize(None)
     end = close.index[-1]
 
