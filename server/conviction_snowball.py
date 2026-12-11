@@ -535,3 +535,49 @@ if __name__ == "__main__":  # uv run python -m server.conviction_snowball [--wri
     init_db()
     with Session(engine) as session:
         print(json.dumps(run(session, write="--write" in sys.argv), indent=1, default=str))
+
+
+# ---------- categories ----------
+
+CATEGORIES_FILE = Path(__file__).resolve().parent.parent / "imports" / "snowball" / "categories.json"
+
+
+def _snowball_ticker(t: str) -> str:
+    """Snowball's tickers as Conviction keeps them: BTC-USD -> BTC, USD -> CUR:USD."""
+    t = t.upper()
+    if t == "USD":
+        return "CUR:USD"
+    return t[:-4] if t.endswith("-USD") else t
+
+
+def import_categories(db: Session, path: Path = CATEGORIES_FILE) -> dict:
+    """Replace Conviction's categories with the ones copied from Snowball's Categories page.
+    Every security with a matching ticker (or name, for funds Snowball shows by number) gets the
+    category and its target inside it, sold ones too, so they land right if bought again."""
+    import json
+
+    from .conviction import InvCategory, InvTarget
+
+    data = json.loads(path.read_text())
+    secs = db.exec(select(InvSecurity)).all()
+    for t in db.exec(select(InvTarget)).all():
+        db.delete(t)
+    for c in db.exec(select(InvCategory)).all():
+        db.delete(c)
+    db.commit()
+    matched, missing = [], []
+    for i, cat in enumerate(data["categories"]):
+        c = InvCategory(name=cat["name"], target_pct=cat["target_pct"], sort=i)
+        db.add(c)
+        db.commit()
+        db.refresh(c)
+        for h in cat["holdings"]:
+            want = _snowball_ticker(h["ticker"])
+            hits = [s for s in secs if (s.ticker or "").upper() == want or (h.get("name") and s.name == h["name"])]
+            if not hits:
+                missing.append(f'{cat["name"]}: {h["ticker"]}')
+            for s in hits:
+                db.add(InvTarget(security_id=s.id, category_id=c.id, target_pct=h["target_pct"]))
+                matched.append(f'{cat["name"]}: {h["ticker"]} -> {s.ticker or s.name}')
+    db.commit()
+    return {"categories": len(data["categories"]), "matched": matched, "not_in_conviction": missing}

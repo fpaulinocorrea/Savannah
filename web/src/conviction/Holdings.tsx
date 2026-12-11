@@ -5,7 +5,7 @@ import { useCv } from './ConvictionApp'
 import { Meter } from './Charts'
 import { Failed, Head, Loading, Panel, Stat, Tabs, useLoad, Welcome } from './Parts'
 
-type Tab = 'general' | 'dividends' | 'profit'
+type Tab = 'general' | 'dividends' | 'profit' | 'categories'
 type Col = { key: string; label: string; num?: boolean; sort: (p: Position) => number | string; cell: (p: Position) => React.ReactNode }
 
 const name: Col = {
@@ -14,6 +14,8 @@ const name: Col = {
 }
 const value: Col = { key: 'value', label: 'Value', num: true, sort: (p) => p.value_cents, cell: (p) => usd(p.value_cents) }
 const weight: Col = { key: 'weight', label: 'Share', num: true, sort: (p) => p.weight_pct, cell: (p) => <>{pct(p.weight_pct)}<Meter now={p.weight_pct} /></> }
+const category: Col = { key: 'cat', label: 'Category', sort: (p) => p.category || '~', cell: (p) => p.category || <span className="muted">No category</span> }
+const opt = (n: number | null) => (n === null ? -1 : n)
 
 const COLS: Record<Tab, Col[]> = {
   general: [
@@ -23,7 +25,16 @@ const COLS: Record<Tab, Col[]> = {
     { key: 'qty', label: 'Quantity', num: true, sort: (p) => p.quantity, cell: (p) => qty(p.quantity) },
     { key: 'price', label: 'Price', num: true, sort: (p) => p.price, cell: (p) => usd(Math.round(p.price * 100), { whole: false }) },
     { key: 'day', label: 'Today', num: true, sort: (p) => p.day_change_pct ?? -999, cell: (p) => <span className={tone(p.day_change_pct)}>{pct(p.day_change_pct, true)}</span> },
-    value, weight,
+    category, value, weight,
+  ],
+  // Snowball's category columns: share and target inside the category, and of the whole portfolio
+  categories: [
+    name, category, value,
+    { key: 'catshare', label: 'Share in category', num: true, sort: (p) => opt(p.category_share_pct),
+      cell: (p) => (p.category_share_pct === null ? '' : <>{pct(p.category_share_pct)}<Meter now={p.category_share_pct} target={p.target_in_category_pct ?? undefined} /></>) },
+    { key: 'cattarget', label: 'Target in category', num: true, sort: (p) => opt(p.target_in_category_pct), cell: (p) => (p.target_in_category_pct === null ? '' : pct(p.target_in_category_pct)) },
+    { key: 'weight', label: 'Share in portfolio', num: true, sort: (p) => p.weight_pct, cell: (p) => <>{pct(p.weight_pct)}<Meter now={p.weight_pct} target={p.target_pct ?? undefined} /></> },
+    { key: 'target', label: 'Target in portfolio', num: true, sort: (p) => opt(p.target_pct), cell: (p) => (p.target_pct === null ? '' : pct(p.target_pct)) },
   ],
   dividends: [
     name,
@@ -54,6 +65,7 @@ export default function Holdings() {
   const desc = params.get('dir') !== 'asc'
   const find = params.get('q') || ''
   const kind = params.get('kind') || ''
+  const cat = params.get('cat') || ''  // a category's name, or "none"
   const { data, error, reload } = useLoad(() => cv.holdings(account), [account])
   const setMany = (kv: Record<string, string>) => {
     const p = new URLSearchParams(params)
@@ -68,18 +80,19 @@ export default function Holdings() {
     const col = cols.find((c) => c.key === sortKey) ?? value
     const f = find.toLowerCase()
     return data.holdings
-      .filter((p) => (!kind || p.kind === kind) && (!f || p.ticker.toLowerCase().includes(f) || p.name.toLowerCase().includes(f)))
+      .filter((p) => (!kind || p.kind === kind) && (!cat || (cat === 'none' ? !p.category : p.category === cat)) && (!f || p.ticker.toLowerCase().includes(f) || p.name.toLowerCase().includes(f)))
       .sort((a, b) => {
         const x = col.sort(a), y = col.sort(b)
         const r = typeof x === 'string' ? x.localeCompare(String(y)) : x - (y as number)
         return desc ? -r : r
       })
-  }, [data, cols, sortKey, desc, find, kind])
+  }, [data, cols, sortKey, desc, find, kind, cat])
 
   if (status.links.length === 0 && !status.has_assets) return <Welcome />
   if (error) return <Failed error={error} retry={reload} />
   if (!data) return <Loading />
   const kinds = [...new Set(data.holdings.map((p) => p.kind))]
+  const cats = status.categories.map((c) => c.name)  // in your own order, as everywhere else
   const t = data.totals
 
   return (
@@ -96,14 +109,21 @@ export default function Holdings() {
       <Panel>
         <div className="cv-toolbar">
           <Tabs label="Columns" value={tab} onChange={(v) => set('tab', v === 'general' ? '' : v)}
-            options={[{ id: 'general', label: 'General' }, { id: 'dividends', label: 'Dividends' }, { id: 'profit', label: 'Profit' }]} />
+            options={[{ id: 'general', label: 'General' }, { id: 'dividends', label: 'Dividends' }, { id: 'profit', label: 'Profit' }, { id: 'categories', label: 'Categories' }]} />
           <div className="cv-chips" role="group" aria-label="Kind">
             <button className={!kind ? 'is-on' : ''} onClick={() => set('kind', '')}>All</button>
             {kinds.map((k) => <button key={k} className={kind === k ? 'is-on' : ''} onClick={() => set('kind', k)}>{k}</button>)}
           </div>
+          {cats.length > 0 && (
+            <select className="cv-select" value={cat} onChange={(e) => set('cat', e.target.value)} aria-label="Category">
+              <option value="">All categories</option>
+              {cats.map((c) => <option key={c} value={c}>{c}</option>)}
+              <option value="none">No category</option>
+            </select>
+          )}
         </div>
         {rows.length === 0 ? (
-          <p className="cv-state muted">{data.holdings.length ? 'Nothing matches. Clear the search or pick All.' : 'No holdings yet. They come in with the first sync.'}</p>
+          <p className="cv-state muted">{data.holdings.length ? 'Nothing matches. Clear the search, or pick All and All categories.' : 'No holdings yet. They come in with the first sync.'}</p>
         ) : (
           <div className="cv-table-wrap">
             <table className="cv-table cv-table-sort">

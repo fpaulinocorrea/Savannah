@@ -186,6 +186,9 @@ html, body { overflow-x: clip; }
 .cv-table tbody tr:hover td { background: var(--surface-2); }
 .cv-table .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .cv-table td:first-child b { display: inline; }
+.cv-table .cv-group-row th { padding-top: 18px; color: var(--ink, inherit); font-weight: 600; font-size: 14px; }
+.cv-table tbody + tbody .cv-group-row th { border-top: 1px solid var(--line); }
+.cv-table .cv-group-row th small { font-weight: 400; }
 .cv-table td:first-child small { display: block; max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cv-table-sort th button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; border-radius: 4px; }
 .cv-table-sort th button:hover { color: var(--bark); }

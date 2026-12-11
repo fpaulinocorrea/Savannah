@@ -72,7 +72,7 @@ function DipChart({ rows, w }: { rows: DipRow[]; w: W }) {
 type Col = { key: string; label: string; num?: boolean; sort: (r: DipRow) => number | string; cell: (r: DipRow) => React.ReactNode }
 const COLS: Col[] = [
   { key: 'asset', label: 'Asset', sort: (r) => (r.ticker || r.name).toLowerCase(),
-    cell: (r) => <><Link to={`/conviction/holdings/${encodeURIComponent(r.id)}`} className="cv-ticker cv-row-link" title={r.name}>{r.name || r.ticker}</Link><small className="muted">{r.ticker || r.kind}</small></> },
+    cell: (r) => <><Link to={`/conviction/holdings/${encodeURIComponent(r.id)}`} className="cv-ticker cv-row-link" title={r.name}>{r.name || r.ticker}</Link><small className="muted">{r.ticker || r.kind}{r.category ? ` · ${r.category}` : ''}</small></> },
   { key: 'price', label: 'Current price', num: true, sort: (r) => r.price, cell: (r) => usd(Math.round(r.price * 100), { whole: false }) },
   ...WINDOWS.map((w): Col => ({ key: w, label: `Current vs ${w}D SMA`, num: true, sort: (r) => r.vs_sma[w] ?? 999, cell: (r) => <Gap v={r.vs_sma[w]} /> })),
 ]

@@ -6,9 +6,9 @@ import { Failed, Head, Loading, Panel, Stat, Tabs, useLoad, Welcome } from './Pa
 
 type Tab = 'diversification' | 'dividends' | 'growth'
 
-function Diversification() {
+function Diversification({ cat }: { cat: string }) {
   const { account } = useCv()
-  const { data, error, reload } = useLoad(() => cv.overview(account), [account])
+  const { data, error, reload } = useLoad(() => cv.overview(account, cat), [account, cat])
   if (error) return <Failed error={error} retry={reload} />
   if (!data) return <Loading />
   const c = data.composition
@@ -25,15 +25,15 @@ function Diversification() {
       <div className="cv-stack">
         <Panel title="Asset classes"><Donut rows={c.kinds} total={total} label="By asset class" /></Panel>
         <Panel title="Accounts"><Donut rows={c.accounts} total={total} label="By account" /></Panel>
-        {c.categories.some((x) => x.label !== 'No category') && <Panel title="Categories"><Donut rows={c.categories} total={total} label="By category" /></Panel>}
+        {!cat && c.categories.some((x) => x.label !== 'No category') && <Panel title="Categories"><Donut rows={c.categories} total={total} label="By category" /></Panel>}
       </div>
     </div>
   )
 }
 
-function DividendAnalytics() {
+function DividendAnalytics({ cat }: { cat: string }) {
   const { account, status } = useCv()
-  const { data, error, reload } = useLoad(() => cv.dividends(account), [account])
+  const { data, error, reload } = useLoad(() => cv.dividends(account, cat), [account, cat])
   if (error) return <Failed error={error} retry={reload} />
   if (!data) return <Loading />
   const t = data.totals
@@ -84,9 +84,9 @@ function DividendAnalytics() {
   )
 }
 
-function Growth() {
+function Growth({ cat }: { cat: string }) {
   const { account } = useCv()
-  const { data, error, reload } = useLoad(() => cv.growth(account), [account])
+  const { data, error, reload } = useLoad(() => cv.growth(account, cat), [account, cat])
   if (error) return <Failed error={error} retry={reload} />
   if (!data) return <Loading />
   const perf = data.holdings.filter((p: Position) => p.gain_cents !== null && !p.is_cash).sort((a, b) => (b.gain_cents ?? 0) - (a.gain_cents ?? 0))
@@ -100,10 +100,10 @@ function Growth() {
         <Stat label="Dividends" value={usd(t.dividends_cents, { sign: true })} />
         <Stat label="Yearly return (IRR)" value={<span className={tone(t.irr_pct)}>{pct(t.irr_pct, true)}</span>} />
       </div>
-      <Panel title="Portfolio value">
+      {cat ? <Panel title="Portfolio value"><p className="muted small">Conviction keeps its daily values per account, not per category, so this line is for the whole portfolio only. Pick “Everything” to see it.</p></Panel> : <Panel title="Portfolio value">
         <Line points={data.history.map((h) => ({ x: new Date(h.day + 'T12:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: '2-digit' }), a: h.value_cents, b: h.invested_cents }))} />
         <p className="muted small">Blue is value, grey is what you put in. Conviction records both every day it syncs, so this line grows from the day you connected.</p>
-      </Panel>
+      </Panel>}
       <Panel title="Holdings performance">
         <ul className="cv-perf">
           {perf.map((p) => {
@@ -128,15 +128,25 @@ export default function Analytics() {
   const { status } = useCv()
   const [params, setParams] = useSearchParams()
   const tab = (params.get('tab') as Tab) || 'diversification'
+  // Snowball's "Choose a category": every tab then counts only that category's holdings
+  const cat = params.get('cat') || ''
+  const setParam = (k: string, v: string) => { const p = new URLSearchParams(params); if (v) p.set(k, v); else p.delete(k); setParams(p) }
   if (status.links.length === 0 && !status.has_assets) return <Welcome />
   return (
     <div className="cv-page">
       <Head title="Analytics">
         <Tabs label="Analytics" value={tab}
-          onChange={(v) => { const p = new URLSearchParams(params); p.set('tab', v); setParams(p) }}
+          onChange={(v) => setParam('tab', v)}
           options={[{ id: 'diversification', label: 'Diversification' }, { id: 'dividends', label: 'Dividends' }, { id: 'growth', label: 'Growth' }]} />
+        {status.categories.length > 0 && (
+          <select className="cv-select" value={cat} onChange={(e) => setParam('cat', e.target.value)} aria-label="Category">
+            <option value="">Everything</option>
+            {status.categories.map((c) => <option key={c.id} value={String(c.id)}>{c.name}</option>)}
+            <option value="none">No category</option>
+          </select>
+        )}
       </Head>
-      {tab === 'dividends' ? <DividendAnalytics /> : tab === 'growth' ? <Growth /> : <Diversification />}
+      {tab === 'dividends' ? <DividendAnalytics key={cat} cat={cat} /> : tab === 'growth' ? <Growth key={cat} cat={cat} /> : <Diversification key={cat} cat={cat} />}
     </div>
   )
 }

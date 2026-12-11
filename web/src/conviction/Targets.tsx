@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Trash2 } from 'lucide-react'
 import { ApiError } from '../api'
-import { cv, pct, qty, usd, type Category } from './cvApi'
+import { cv, pct, qty, tone, usd, type Category, type TargetRow } from './cvApi'
 import { useCv } from './ConvictionApp'
 import { Meter } from './Charts'
 import { Failed, Head, Loading, Panel, Stat, useLoad, Welcome } from './Parts'
@@ -14,8 +14,9 @@ function CategoryRow({ c, onChange }: { c: Category; onChange: () => void }) {
   const dirty = name !== c.name || target !== String(c.target_pct)
   return (
     <tr>
-      <td><input className="cv-cell-input" value={name} onChange={(e) => setName(e.target.value)} aria-label="Category name" /></td>
-      <td className="num">{usd(c.value_cents)}</td>
+      <td><input className="cv-cell-input" value={name} onChange={(e) => setName(e.target.value)} aria-label="Category name" /><small className="muted">{c.items} {c.items === 1 ? 'item' : 'items'}</small></td>
+      <td className="num">{usd(c.value_cents)}<small className="muted">{usd(c.cost_cents)}</small></td>
+      <td className={`num ${tone(c.gain_cents)}`}>{c.items ? <>{usd(c.gain_cents, { sign: true })}<small>{pct(c.gain_pct, true)}</small></> : ''}</td>
       <td className="num">{pct(c.now_pct)}<Meter now={c.now_pct} target={parseFloat(target) || 0} /></td>
       <td className="num"><span className="cv-input cv-input-pct"><input inputMode="decimal" value={target} onChange={(e) => setTarget(e.target.value)} aria-label={`Target for ${c.name}`} /><i>%</i></span></td>
       <td className="cv-row-actions">
@@ -33,12 +34,41 @@ function CategoryRow({ c, onChange }: { c: Category; onChange: () => void }) {
   )
 }
 
+function HoldingRow({ h, cats, onChange }: { h: TargetRow; cats: Category[]; onChange: () => void }) {
+  const label = h.ticker || h.name
+  return (
+    <tr>
+      <td><b className="cv-ticker">{label}</b><small className="muted">{h.ticker ? h.name : h.kind}</small></td>
+      <td>
+        <select className="cv-select" value={h.category_id ?? ''} aria-label={`Category for ${label}`}
+          onChange={(e) => cv.setTarget(h.id, e.target.value ? Number(e.target.value) : null, h.target_in_category_pct).then(onChange)}>
+          <option value="">No category</option>
+          {cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+        </select>
+      </td>
+      <td className="num">{usd(h.value_cents)}<small className="muted">{usd(h.cost_cents)}</small></td>
+      <td className="num">{h.category_share_pct === null ? '' : pct(h.category_share_pct)}</td>
+      <td className="num">
+        {h.category_id !== null && (
+          <span className="cv-input cv-input-pct">
+            <input inputMode="decimal" defaultValue={String(h.target_in_category_pct)} aria-label={`Target in its category for ${label}`}
+              onBlur={(e) => { const v = parseFloat(e.target.value) || 0; if (v !== h.target_in_category_pct) cv.setTarget(h.id, h.category_id, v).then(onChange) }} />
+            <i>%</i>
+          </span>
+        )}
+      </td>
+      <td className="num">{pct(h.now_pct)}<small className="muted">{h.target_pct !== null ? `target ${pct(h.target_pct)}` : ''}</small></td>
+    </tr>
+  )
+}
+
 export default function Targets() {
-  const { status, account } = useCv()
+  const { status, account, refresh } = useCv()
   const [params, setParams] = useSearchParams()
   const amount = parseInt(params.get('amount') || '0', 10) || 0
   const [draft, setDraft] = useState(amount ? String(amount / 100) : '')
-  const { data, error, reload } = useLoad(() => cv.targets(account, amount), [account, amount])
+  const { data, error, reload: load } = useLoad(() => cv.targets(account, amount), [account, amount])
+  const reload = () => { load(); refresh() }
   const [newName, setNewName] = useState('')
   const [newTarget, setNewTarget] = useState('')
   const [msg, setMsg] = useState('')
@@ -64,11 +94,11 @@ export default function Targets() {
       reload()
     } catch (err) { setMsg((err as ApiError).message) }
   }
-  const sumIn = (id: number) => data.holdings.filter((h) => h.category_id === id).reduce((a, h) => a + h.target_pct, 0)
+  const sumIn = (id: number) => data.holdings.filter((h) => h.category_id === id).reduce((a, h) => a + h.target_in_category_pct, 0)
 
   return (
     <div className="cv-page">
-      <Head title="Rebalancing" />
+      <Head title="Categories and rebalancing" />
 
       <Panel title="Add money and balance">
         <form className="cv-rebal-form" onSubmit={run}>
@@ -83,11 +113,12 @@ export default function Targets() {
         ) : (
           <div className="cv-table-wrap">
             <table className="cv-table">
-              <thead><tr><th>Holding</th><th className="num">Now</th><th className="num">Target</th><th className="num">Buy</th><th className="num">About</th><th className="num">After</th></tr></thead>
+              <thead><tr><th>Holding</th><th>Category</th><th className="num">Now</th><th className="num">Target</th><th className="num">Buy</th><th className="num">About</th><th className="num">After</th></tr></thead>
               <tbody>
                 {data.plan.map((r) => (
                   <tr key={r.id} className={r.buy_cents ? '' : 'is-quiet'}>
                     <td><b className="cv-ticker">{r.ticker || r.name}</b><small className="muted">{r.ticker ? r.name : ''}</small></td>
+                    <td>{r.category || <span className="muted">No category</span>}</td>
                     <td className="num">{pct(r.now_pct)}</td>
                     <td className="num">{pct(r.target_pct)}</td>
                     <td className="num"><b>{r.buy_cents ? usd(r.buy_cents, { whole: false }) : ''}</b></td>
@@ -109,12 +140,12 @@ export default function Targets() {
         <div className="cv-figs">
           <Stat label="Targets add up to" value={<span className={Math.abs(catSum - 100) < 0.05 || !data.categories.length ? '' : 'cv-warn'}>{pct(catSum)}</span>}
             sub={data.categories.length && Math.abs(catSum - 100) >= 0.05 ? 'Aim for 100%.' : 'of the portfolio'} />
-          <Stat label="Invested, without cash" value={usd(data.total_cents)} />
+          <Stat label="Portfolio, cash included" value={usd(data.total_cents)} sub="what the targets are shares of" />
         </div>
         {data.categories.length > 0 && (
           <div className="cv-table-wrap">
             <table className="cv-table">
-              <thead><tr><th>Category</th><th className="num">Value</th><th className="num">Now</th><th className="num">Target</th><th><span className="sr-only">Actions</span></th></tr></thead>
+              <thead><tr><th>Category</th><th className="num">Value / invested</th><th className="num">Gain</th><th className="num">Now</th><th className="num">Target</th><th><span className="sr-only">Actions</span></th></tr></thead>
               <tbody>{data.categories.map((c) => <CategoryRow key={`${c.id}-${c.name}-${c.target_pct}`} c={c} onChange={reload} />)}</tbody>
             </table>
           </div>
@@ -131,30 +162,21 @@ export default function Targets() {
         {data.holdings.length === 0 ? <p className="cv-state muted">No holdings yet.</p> : (
           <div className="cv-table-wrap">
             <table className="cv-table">
-              <thead><tr><th>Holding</th><th>Category</th><th className="num">Now</th><th className="num">Share of its category</th></tr></thead>
-              <tbody>
-                {data.holdings.map((h) => (
-                  <tr key={h.id}>
-                    <td><b className="cv-ticker">{h.ticker || h.name}</b><small className="muted">{h.ticker ? h.name : h.kind}</small></td>
-                    <td>
-                      <select className="cv-select" value={h.category_id ?? ''} aria-label={`Category for ${h.ticker || h.name}`}
-                        onChange={(e) => cv.setTarget(h.id, e.target.value ? Number(e.target.value) : null, h.target_pct).then(reload)}>
-                        <option value="">No category</option>
-                        {data.categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                      </select>
-                    </td>
-                    <td className="num">{pct(h.now_pct)}</td>
-                    <td className="num">
-                      <span className="cv-input cv-input-pct">
-                        <input inputMode="decimal" defaultValue={String(h.target_pct)} aria-label={`Target for ${h.ticker || h.name}`}
-                          onBlur={(e) => { const v = parseFloat(e.target.value) || 0; if (v !== h.target_pct) cv.setTarget(h.id, h.category_id, v).then(reload) }} />
-                        <i>%</i>
-                      </span>
-                      {h.category_id !== null && Math.abs(sumIn(h.category_id) - 100) >= 0.05 && <small className="cv-warn">category totals {pct(sumIn(h.category_id))}</small>}
-                    </td>
-                  </tr>
+              <thead><tr><th>Holding</th><th>Category</th><th className="num">Value / invested</th><th className="num">Share in category</th><th className="num">Target in category</th><th className="num">Of the portfolio</th></tr></thead>
+              {[...data.categories.map((c) => ({ key: String(c.id), name: c.name, rows: data.holdings.filter((h) => h.category_id === c.id), sum: sumIn(c.id) })),
+                { key: 'none', name: 'No category', rows: data.holdings.filter((h) => h.category_id === null), sum: 100 }]
+                .filter((g) => g.rows.length)
+                .map((g) => (
+                  <tbody key={g.key}>
+                    <tr className="cv-group-row">
+                      <th colSpan={6} scope="rowgroup">
+                        {g.name}
+                        {g.key !== 'none' && g.sum > 0 && Math.abs(g.sum - 100) >= 0.05 && <small className="cv-warn"> targets inside add up to {pct(g.sum)}</small>}
+                      </th>
+                    </tr>
+                    {g.rows.map((h) => <HoldingRow key={`${h.id}-${h.category_id}-${h.target_in_category_pct}`} h={h} cats={data.categories} onChange={reload} />)}
+                  </tbody>
                 ))}
-              </tbody>
             </table>
           </div>
         )}

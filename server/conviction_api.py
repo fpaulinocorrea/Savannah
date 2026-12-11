@@ -48,25 +48,22 @@ def status(db: Session = Depends(require_login)):
         "syncing": cv.state["syncing"], "last_sync_at": cv.state["last_sync_at"], "last_error": cv.state["last_error"],
         "settings": cv.settings(db),
         "decisions_overdue": sum(1 for g in conviction_decisions.needs_decision(db) if g["overdue"]),
+        "categories": [{"id": c.id, "name": c.name} for c in db.exec(select(cv.InvCategory).order_by(cv.InvCategory.sort, cv.InvCategory.id)).all()],
     }
 
 
-@router.get("/overview")
-def overview(account: str = "", db: Session = Depends(require_login)):
-    b = cv.Book(db, account)
-    pos = b.positions()
-    movers = [p for p in pos if p["day_change_pct"] is not None]
-    movers.sort(key=lambda p: p["day_change_pct"])
-    cats = {c.id: c for c in db.exec(select(cv.InvCategory).order_by(cv.InvCategory.sort, cv.InvCategory.id)).all()}
-    tg = {t.security_id: t for t in db.exec(select(cv.InvTarget)).all()}
+def _category_rows(b: cv.Book, pos: list[dict]) -> list[dict]:
+    """One row per category, as on Snowball's Categories page: items, value, invested, gain, now and target.
+    Every category shows, even an empty one; what's in none is "No category" (cash: "Cash", unless you have a Cash category)."""
     total = sum(p["value_cents"] for p in pos)
-    groups: dict = {}
+    has_cash_cat = any(c.name.strip().lower() == "cash" for c in b.cats.values())
+    groups: dict = {c.id: {"id": c.id, "name": c.name, "target_pct": c.target_pct, "sort": c.sort, "items": 0, "value_cents": 0, "cost_cents": 0, "ids": []}
+                    for c in b.cats.values()}
     for p in pos:
-        t = tg.get(p["id"])
-        c = cats.get(t.category_id) if t and t.category_id else None
-        key = c.id if c else ("cash" if p["is_cash"] else "none")
-        g = groups.setdefault(key, {"name": c.name if c else ("Cash" if p["is_cash"] else "No category"), "target_pct": c.target_pct if c else None,
-                                    "items": 0, "value_cents": 0, "cost_cents": 0, "ids": []})
+        cid = p["category_id"]
+        key = cid if cid else ("cash" if p["is_cash"] and not has_cash_cat else "none")
+        g = groups.get(key) or groups.setdefault(key, {"id": None, "name": "Cash" if key == "cash" else "No category", "target_pct": None,
+                                                       "sort": 10**6, "items": 0, "value_cents": 0, "cost_cents": 0, "ids": []})
         g["items"] += 1
         g["ids"].append(p["id"])
         g["value_cents"] += p["value_cents"]
@@ -75,8 +72,17 @@ def overview(account: str = "", db: Session = Depends(require_login)):
         g["gain_cents"] = g["value_cents"] - g["cost_cents"]
         g["gain_pct"] = round(g["gain_cents"] / g["cost_cents"] * 100, 2) if g["cost_cents"] else None
         g["now_pct"] = round(g["value_cents"] / total * 100, 2) if total else 0
+    return sorted(groups.values(), key=lambda g: (g["id"] is None, -g["value_cents"]))
+
+
+@router.get("/overview")
+def overview(account: str = "", category: str = "", db: Session = Depends(require_login)):
+    b = cv.Book(db, account, category)
+    pos = b.positions()
+    movers = [p for p in pos if p["day_change_pct"] is not None]
+    movers.sort(key=lambda p: p["day_change_pct"])
     return {
-        "groups": sorted(groups.values(), key=lambda g: -g["value_cents"]) if cats else [],
+        "groups": _category_rows(b, pos) if b.cats and not category else [],
         "positions": pos, "upcoming": _upcoming(b, 6),
         "totals": b.totals(), "composition": b.composition(),
         "gainers": [p for p in reversed(movers) if p["day_change_pct"] > 0][:5],
@@ -116,8 +122,11 @@ async def holding(security_id: str, account: str = "", db: Session = Depends(req
     if not sec:
         raise HTTPException(404, "No such holding")
     pos = next((p for p in b.positions() if p["id"] == security_id), None)
+    t = b.targets.get(security_id)
     return {"security": {"id": sec.id, "ticker": sec.ticker, "name": sec.name, "kind": cv.KIND_LABEL.get(sec.type, "Other"), "price": sec.price},
-            "position": pos, **b.trades(security_id)}
+            "position": pos, **b.trades(security_id),
+            "category": {"id": b.category_of(security_id), "target_in_category_pct": t.target_pct if t else 0, "target_pct": b.target_of(security_id),
+                         "choices": [{"id": c.id, "name": c.name} for c in b.cats.values()]}}
 
 
 class NoteBody(BaseModel):
@@ -146,8 +155,8 @@ def delete_note(security_id: str, note_id: int, db: Session = Depends(require_lo
 
 
 @router.get("/dividends")
-def dividends(account: str = "", db: Session = Depends(require_login)):
-    b = cv.Book(db, account)
+def dividends(account: str = "", category: str = "", db: Session = Depends(require_login)):
+    b = cv.Book(db, account, category)
     pos = [p for p in b.positions() if p["annual_income_cents"]]
     secs = b.secs
     received = [{"id": t.id, "date": t.date.isoformat(), "ticker": (secs[t.security_id].ticker if t.security_id in secs else ""),
@@ -167,8 +176,8 @@ def dividends(account: str = "", db: Session = Depends(require_login)):
 
 
 @router.get("/growth")
-def growth(account: str = "", db: Session = Depends(require_login)):
-    b = cv.Book(db, account)
+def growth(account: str = "", category: str = "", db: Session = Depends(require_login)):
+    b = cv.Book(db, account, category)
     return {"history": b.history(), "holdings": b.positions(), "totals": b.totals()}
 
 
@@ -350,20 +359,14 @@ def delete_asset(asset_id: int, db: Session = Depends(require_login)):
 @router.get("/targets")
 def targets(account: str = "", amount_cents: int = 0, db: Session = Depends(require_login)):
     b = cv.Book(db, account)
-    cats = db.exec(select(cv.InvCategory).order_by(cv.InvCategory.sort, cv.InvCategory.id)).all()
-    tg = {t.security_id: t for t in db.exec(select(cv.InvTarget)).all()}
-    pos = [p for p in b.positions() if not p["is_cash"] and not p["id"].startswith("asset:")]
+    pos = b.positions()  # cash and your own assets too: Snowball puts them in categories like everything else
     total = sum(p["value_cents"] for p in pos)
-    rows = [{**{k: p[k] for k in ("id", "ticker", "name", "kind", "value_cents", "price")},
+    rows = [{**{k: p[k] for k in ("id", "ticker", "name", "kind", "is_cash", "value_cents", "cost_cents", "price", "category_id", "target_pct")},
              "now_pct": round(p["value_cents"] / total * 100, 2) if total else 0,
-             "category_id": tg[p["id"]].category_id if p["id"] in tg else None,
-             "target_pct": tg[p["id"]].target_pct if p["id"] in tg else 0} for p in pos]
-    cat_rows = []
-    for c in cats:
-        val = sum(r["value_cents"] for r in rows if r["category_id"] == c.id)
-        cat_rows.append({"id": c.id, "name": c.name, "target_pct": c.target_pct, "value_cents": val,
-                         "now_pct": round(val / total * 100, 2) if total else 0})
-    return {"categories": cat_rows, "holdings": rows, "total_cents": total, "plan": b.rebalance(amount_cents) if amount_cents > 0 else []}
+             "target_in_category_pct": b.targets[p["id"]].target_pct if p["id"] in b.targets else 0,
+             "category_share_pct": p["category_share_pct"]} for p in pos]
+    cats = [g for g in _category_rows(b, pos) if g["id"] is not None]
+    return {"categories": cats, "holdings": rows, "total_cents": total, "plan": b.rebalance(amount_cents) if amount_cents > 0 else []}
 
 
 class CategoryBody(BaseModel):
@@ -375,7 +378,8 @@ class CategoryBody(BaseModel):
 def add_category(body: CategoryBody, db: Session = Depends(require_login)):
     if not body.name.strip():
         raise HTTPException(400, "Give the category a name.")
-    db.add(cv.InvCategory(name=body.name.strip(), target_pct=body.target_pct))
+    last = max((c.sort for c in db.exec(select(cv.InvCategory)).all()), default=-1)
+    db.add(cv.InvCategory(name=body.name.strip(), target_pct=body.target_pct, sort=last + 1))
     db.commit()
     return {"ok": True}
 
@@ -457,8 +461,6 @@ async def find_the_dip(account: str = "", db: Session = Depends(require_login)):
     from the daily closes Conviction already keeps. Cash, bonds and your own assets are left out."""
     b = cv.Book(db, account)
     pos = [p for p in b.positions() if not p["is_cash"] and not p["id"].startswith("asset:") and p["kind"] != "Bonds"]
-    cats = {c.id: c for c in db.exec(select(cv.InvCategory)).all()}
-    tg = {t.security_id: t for t in db.exec(select(cv.InvTarget)).all()}
     today = date.today()
     left_out = _dip_excluded(db)
     rows, missing = [], False
@@ -478,11 +480,8 @@ async def find_the_dip(account: str = "", db: Session = Depends(require_login)):
                 vs[str(n)] = None
         if len(closes) < max(DIP_WINDOWS):
             missing = True
-        t = tg.get(p["id"])
-        cat = cats.get(t.category_id) if t and t.category_id else None
-        target = (cat.target_pct * t.target_pct / 100 if cat else t.target_pct) if t else 0
         rows.append({"id": p["id"], "ticker": p["ticker"], "name": p["name"], "kind": p["kind"], "price": now,
-                     "weight_pct": p["weight_pct"], "target_pct": round(target, 2), "vs_sma": vs,
+                     "category": p["category"], "weight_pct": p["weight_pct"], "target_pct": p["target_pct"] or 0, "vs_sma": vs,
                      "excluded": p["id"] in left_out})
     global _dip_fill_at
     if missing and time.monotonic() - _dip_fill_at > 6 * 3600:  # fetch missing history at most every few hours

@@ -397,7 +397,7 @@ function History({ d, price }: { d: HoldingDetail; price: number }) {
 
 export default function Holding() {
   const { id = '' } = useParams()
-  const { account } = useCv()
+  const { account, refresh } = useCv()
   const [range, setRange] = useState<Range>('1y')
   const { data, error, reload } = useLoad(() => cv.holding(id, account), [id, account])
   // Every chart opens with buys and sales only; the rest are switched on by hand.
@@ -429,11 +429,24 @@ export default function Holding() {
       <Link to={`/conviction/holdings${account ? `?account=${encodeURIComponent(account)}` : ''}`} className="cv-back"><ArrowLeft size={16} aria-hidden="true" />Holdings</Link>
       <Head title={s.ticker || s.name}>
         <span className="muted">{s.ticker ? s.name : ''} · {s.kind}</span>
+        {data.category.choices.length > 0 && (
+          <select className="cv-select" value={data.category.id ?? ''} aria-label="Category"
+            onChange={(e) => cv.setTarget(s.id, e.target.value ? Number(e.target.value) : null, data.category.target_in_category_pct).then(() => { reload(); refresh() })}>
+            <option value="">No category</option>
+            {data.category.choices.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+        )}
       </Head>
       <div className="cv-quote">
         <b>{price ? money(price) : '—'}</b>
         {day !== null && <span className={tone(day)}>{pct(day, true)} today</span>}
         {dv.annual_cents > 0 && <span className="muted">{dv.frequency} dividend · {dv.per_share ? `${money(dv.per_share)} a share a year` : ''}{p?.yield_pct ? ` · ${pct(p.yield_pct)} yield` : ''}</span>}
+        {p?.category && (
+          <span className="muted">
+            {p.category}: {pct(p.category_share_pct)} of the category{p.target_in_category_pct !== null ? ` (target ${pct(p.target_in_category_pct)})` : ''}
+            {' · '}{pct(p.weight_pct)} of the portfolio{p.target_pct !== null ? ` (target ${pct(p.target_pct)})` : ''}
+          </span>
+        )}
         {dv.next && <span className="muted">Next payment about {dateLabel(dv.next.date)} ({usd(dv.next.cents, { whole: false })})</span>}
       </div>
       <div className="cv-stats">

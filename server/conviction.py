@@ -489,8 +489,11 @@ def cost_walk(txns: list["InvTxn"], mine: set[str]):
 class Book:
     """Everything the screens need, worked out once per request for the chosen account(s)."""
 
-    def __init__(self, db: Session, account: str = ""):
+    def __init__(self, db: Session, account: str = "", category: str = ""):
         self.db = db
+        # categories: Snowball's own grouping, with a target for each category and for each holding inside it
+        self.cats = {c.id: c for c in db.exec(select(InvCategory).order_by(InvCategory.sort, InvCategory.id)).all()}
+        self.targets = {t.security_id: t for t in db.exec(select(InvTarget)).all()}
         self.settings = settings(db)
         accts = [a for a in db.exec(select(InvAccount)).all() if not a.hidden]
         if account and account != "manual":
@@ -503,6 +506,38 @@ class Book:
         self.txns = [] if account == "manual" else sorted((t for t in db.exec(select(InvTxn)).all() if t.account_id in ids), key=lambda t: t.date)
         self.assets = db.exec(select(InvAsset)).all() if self.include_manual else []
         self.today = date.today()
+        self.category = category
+        if category:  # only what's in one category ("none": what's in no category)
+            keep = lambda sid: str(self.category_of(sid) or "none") == category  # noqa: E731
+            self.holdings = [h for h in self.holdings if keep(h.security_id)]
+            self.txns = [t for t in self.txns if t.security_id and keep(t.security_id)]
+            self.assets = [a for a in self.assets if keep(f"asset:{a.id}")]
+
+    def category_of(self, security_id: str) -> int | None:
+        t = self.targets.get(security_id)
+        return t.category_id if t and t.category_id in self.cats else None
+
+    def target_of(self, security_id: str) -> float | None:
+        """Target share of the whole portfolio: the category's target times the holding's share inside it."""
+        t = self.targets.get(security_id)
+        if not t:
+            return None
+        c = self.cats.get(t.category_id) if t.category_id else None
+        return round(c.target_pct * t.target_pct / 100, 2) if c else (t.target_pct or None)
+
+    def _categorize(self, out: list[dict]) -> None:
+        in_cat: dict[int, int] = defaultdict(int)
+        for p in out:
+            p["category_id"] = self.category_of(p["id"])
+            if p["category_id"]:
+                in_cat[p["category_id"]] += p["value_cents"]
+        for p in out:
+            cid = p["category_id"]
+            t = self.targets.get(p["id"])
+            p["category"] = self.cats[cid].name if cid else ""
+            p["target_pct"] = self.target_of(p["id"])
+            p["target_in_category_pct"] = t.target_pct if cid and t else None
+            p["category_share_pct"] = round(p["value_cents"] / in_cat[cid] * 100, 2) if cid and in_cat[cid] else None
 
     # --- positions: one row per security across the chosen accounts
     def positions(self) -> list[dict]:
@@ -565,6 +600,7 @@ class Book:
                         "yield_pct": round(a.annual_income_cents / a.value_cents * 100, 2) if a.value_cents else 0,
                         "yield_on_cost_pct": round(a.annual_income_cents / a.invested_cents * 100, 2) if a.invested_cents else 0,
                         "frequency": "", "day_change_pct": None, "day_change_cents": None})
+        self._categorize(out)
         return sorted(out, key=lambda p: -p["value_cents"])
 
     # --- sales: what selling made, and what the sold shares had cost
@@ -876,6 +912,8 @@ class Book:
         return [{"month": k, "cents": v} for k, v in out.items()]
 
     def history(self) -> list[dict]:
+        if self.category:
+            return []  # snapshots are kept per account, not per category
         ids = {a.id for a in self.accounts} | ({"manual"} if self.include_manual else set())
         by_day: dict[date, list[int]] = defaultdict(lambda: [0, 0])
         for s in self.db.exec(select(InvSnapshot)).all():
@@ -892,12 +930,9 @@ class Book:
             by_kind[p["kind"]] += p["value_cents"]
             for a in p["accounts"]:
                 by_acct[a] += round(p["value_cents"] / len(p["accounts"]))
-        cats = {c.id: c.name for c in self.db.exec(select(InvCategory)).all()}
-        targets = {t.security_id: t for t in self.db.exec(select(InvTarget)).all()}
         by_cat: dict[str, int] = defaultdict(int)
         for p in pos:
-            t = targets.get(p["id"])
-            by_cat[cats.get(t.category_id, "No category") if t and t.category_id else "No category"] += p["value_cents"]
+            by_cat[p["category"] or "No category"] += p["value_cents"]
         rows = lambda d: sorted(({"label": k, "cents": v} for k, v in d.items() if v), key=lambda r: -r["cents"])  # noqa: E731
         return {"holdings": [{"label": p["ticker"] or p["name"], "cents": p["value_cents"]} for p in pos if p["value_cents"]],
                 "kinds": rows(by_kind), "accounts": rows(by_acct), "categories": rows(by_cat)}
@@ -934,20 +969,20 @@ class Book:
         return out
 
     def rebalance(self, amount_cents: int) -> list[dict]:
-        """Split new money across what's furthest below its target."""
-        pos = [p for p in self.positions() if not p["is_cash"]]
-        cats = {c.id: c for c in self.db.exec(select(InvCategory)).all()}
-        targets = {t.security_id: t for t in self.db.exec(select(InvTarget)).all()}
-        total = sum(p["value_cents"] for p in pos) + amount_cents
+        """Split new money across what's furthest below its target. Targets are shares of the whole portfolio,
+        cash included (as in Snowball), and the new money counts as cash until it's spent."""
+        allpos = self.positions()
+        pos = [p for p in allpos if not p["is_cash"] and not p["id"].startswith("asset:")]
+        before = sum(p["value_cents"] for p in allpos)
+        total = before + amount_cents
         rows = []
         for p in pos:
-            t = targets.get(p["id"])
-            if not t:
+            share = (p["target_pct"] or 0) / 100
+            if p["id"] not in self.targets:
                 continue
-            cat = cats.get(t.category_id) if t.category_id else None
-            share = (cat.target_pct / 100 * t.target_pct / 100) if cat else t.target_pct / 100
             rows.append({"id": p["id"], "ticker": p["ticker"], "name": p["name"], "value_cents": p["value_cents"], "price": p["price"],
-                         "target_pct": round(share * 100, 2), "now_pct": round(p["value_cents"] / (total - amount_cents) * 100, 2) if total - amount_cents else 0,
+                         "category": p["category"], "target_pct": round(share * 100, 2),
+                         "now_pct": round(p["value_cents"] / before * 100, 2) if before else 0,
                          "target_cents": round(share * total)})
         gaps = {r["id"]: max(0, r["target_cents"] - r["value_cents"]) for r in rows}
         need = sum(gaps.values())

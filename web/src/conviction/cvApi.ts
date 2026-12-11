@@ -12,6 +12,7 @@ export type CvStatus = {
   accounts: CvAccount[]; has_assets: boolean
   syncing: boolean; last_sync_at: string | null; last_error: string; settings: CvSettings
   decisions_overdue: number
+  categories: { id: number; name: string }[]
 }
 export type Totals = {
   value_cents: number; invested_cents: number; cash_cents: number; unrealized_cents: number; unrealized_pct: number | null
@@ -24,6 +25,8 @@ export type Position = {
   gain_cents: number | null; gain_pct: number | null; dividends_cents: number; annual_income_cents: number
   realized_cents: number; put_in_cents: number; profit_cents: number; profit_pct: number | null
   yield_pct: number; yield_on_cost_pct: number; frequency: string; day_change_pct: number | null; day_change_cents: number | null
+  /** Snowball's categories: which one, the target share of the portfolio, and the target and share inside the category */
+  category_id: number | null; category: string; target_pct: number | null; target_in_category_pct: number | null; category_share_pct: number | null
 }
 export type Slice = { label: string; cents: number; to?: string; onPick?: () => void }
 export type MonthCents = { month: string; cents: number }
@@ -34,7 +37,7 @@ export type Goal = {
   years: { year: number; income_cents: number; value_cents: number; safe_income_cents: number; safe_value_cents: number }[]
   ten_years_cents: number
 }
-export type Group = { name: string; target_pct: number | null; items: number; ids: string[]; value_cents: number; cost_cents: number; gain_cents: number; gain_pct: number | null; now_pct: number }
+export type Group = { id: number | null; name: string; target_pct: number | null; items: number; ids: string[]; value_cents: number; cost_cents: number; gain_cents: number; gain_pct: number | null; now_pct: number }
 export type Overview = {
   groups: Group[]; positions: Position[]; upcoming: Payment[]
   totals: Totals; composition: { holdings: Slice[]; kinds: Slice[]; accounts: Slice[]; categories: Slice[] }
@@ -52,10 +55,13 @@ export type CvTxn = {
 }
 export type Asset = { id: number; name: string; kind: string; value_cents: number; invested_cents: number; annual_income_cents: number }
 export type AssetInput = Omit<Asset, 'id'>
-export type Category = { id: number; name: string; target_pct: number; value_cents: number; now_pct: number }
-export type TargetRow = { id: string; ticker: string; name: string; kind: string; value_cents: number; price: number; now_pct: number; category_id: number | null; target_pct: number }
+export type Category = Group & { id: number; target_pct: number }
+export type TargetRow = {
+  id: string; ticker: string; name: string; kind: string; is_cash: boolean; value_cents: number; cost_cents: number; price: number; now_pct: number
+  category_id: number | null; target_pct: number | null; target_in_category_pct: number; category_share_pct: number | null
+}
 export type PlanRow = {
-  id: string; ticker: string; name: string; value_cents: number; price: number; target_pct: number; now_pct: number
+  id: string; ticker: string; name: string; category: string; value_cents: number; price: number; target_pct: number; now_pct: number
   target_cents: number; buy_cents: number; shares: number | null; after_pct: number
 }
 export type TradeEvent = {
@@ -72,6 +78,7 @@ export type HoldingDetail = {
   accounts: HoldingAccount[]
   dividends: { annual_cents: number; frequency: string; per_share: number | null; next: Payment | null }
   notes: { id: number; text: string; created_at: string }[]
+  category: { id: number | null; target_in_category_pct: number; target_pct: number | null; choices: { id: number; name: string }[] }
 }
 export type HoldingAccount = {
   account: string; quantity: number; value_cents: number; cost_cents: number | null; avg_cost: number | null; share_pct: number | null
@@ -111,20 +118,25 @@ export type NewsStatus = {
 export type NewsList = { items: NewsItem[]; more: boolean; counts: Record<string, number>; status: NewsStatus }
 export type NewsMarker = { id: number; date: string; importance: 'important' | 'imminent_threat'; sentiment: Sentiment | ''; headline: string; source: string; url: string }
 export type NewsFilter = { ticker?: string; importance?: string; sentiment?: string; q?: string; before?: string; limit?: number }
-export type DipRow = { id: string; ticker: string; name: string; kind: string; price: number; weight_pct: number; target_pct: number; vs_sma: Record<string, number | null>; excluded: boolean }
+export type DipRow = { id: string; ticker: string; name: string; kind: string; category: string; price: number; weight_pct: number; target_pct: number; vs_sma: Record<string, number | null>; excluded: boolean }
 export type Targets = { categories: Category[]; holdings: TargetRow[]; total_cents: number; plan: PlanRow[] }
 
-const q = (account: string) => (account ? `?account=${encodeURIComponent(account)}` : '')
+const q = (account: string, category = '') => {
+  const p = new URLSearchParams()
+  if (account) p.set('account', account)
+  if (category) p.set('category', category)
+  return p.size ? `?${p}` : ''
+}
 
 export const cv = {
   status: () => request<CvStatus>('GET', '/conviction/status'),
-  overview: (a: string) => request<Overview>('GET', `/conviction/overview${q(a)}`),
+  overview: (a: string, category = '') => request<Overview>('GET', `/conviction/overview${q(a, category)}`),
   holdings: (a: string) => request<{ holdings: Position[]; totals: Totals }>('GET', `/conviction/holdings${q(a)}`),
   holding: (id: string, a: string) => request<HoldingDetail>('GET', `/conviction/holding/${encodeURIComponent(id)}${q(a)}`),
   addNote: (id: string, text: string) => request('POST', `/conviction/holding/${encodeURIComponent(id)}/notes`, { text }),
   deleteNote: (id: string, note: number) => request('DELETE', `/conviction/holding/${encodeURIComponent(id)}/notes/${note}`),
-  dividends: (a: string) => request<Dividends>('GET', `/conviction/dividends${q(a)}`),
-  growth: (a: string) => request<{ history: HistoryPoint[]; holdings: Position[]; totals: Totals }>('GET', `/conviction/growth${q(a)}`),
+  dividends: (a: string, category = '') => request<Dividends>('GET', `/conviction/dividends${q(a, category)}`),
+  growth: (a: string, category = '') => request<{ history: HistoryPoint[]; holdings: Position[]; totals: Totals }>('GET', `/conviction/growth${q(a, category)}`),
   transactions: (a: string) => request<{ transactions: CvTxn[] }>('GET', `/conviction/transactions${q(a)}`),
   linkToken: (item_id = '') => request<{ link_token: string }>('POST', '/conviction/link-token', { item_id }),
   exchange: (public_token: string, institution: string, reconnected_item = '') =>
