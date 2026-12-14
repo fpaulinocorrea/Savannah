@@ -284,6 +284,7 @@ export type SchedRule = {
   id: number; name: string; body: string; triggers: SchedTrigger[]; early_checkin: boolean
   homes: string[]; mode: 'auto' | 'suggest'; active: boolean
   kind?: 'template' | 'ai'; ai?: Partial<SchedAi>; images?: string[]
+  soon?: { hours: number; body: string } | null
   hospitable?: { title?: string; match?: string[] }; switch?: { previewed?: boolean; hosp_off?: boolean }
   note?: string; group?: string; needs_text?: boolean
 }
@@ -351,8 +352,8 @@ export const api = {
   saveSchedRule: (id: number, b: SchedRuleBody) => request<SchedRule>('PUT', `/scheduled/rules/${id}`, b),
   deleteSchedRule: (id: number) => request('DELETE', `/scheduled/rules/${id}`),
   schedTimes: (checkin_time: string, checkout_time: string) => request('POST', '/scheduled/times', { checkin_time, checkout_time }),
-  schedPreview: (body: string, reservation_id = '', home = '') =>
-    request<{ text: string; missing: string[]; later: string[]; sample: boolean; stay: Partial<SchedStay> }>('POST', '/scheduled/preview', { body, reservation_id, home }),
+  schedPreview: (body: string, reservation_id = '', home = '', soon_hours = 0) =>
+    request<{ text: string; missing: string[]; later: string[]; sample: boolean; gets_soon: boolean | null; stay: Partial<SchedStay> }>('POST', '/scheduled/preview', { body, reservation_id, home, soon_hours }),
   schedSend: (id: number, text: string, force = false) => request('POST', `/scheduled/sends/${id}/send`, { text, force }),
   schedActive: (id: number, active: boolean) => request<SchedRule>('POST', `/scheduled/rules/${id}/active`, { active }),
   schedSwitch: (id: number, previewed: boolean, hosp_off: boolean) => request<SchedRule>('POST', `/scheduled/rules/${id}/switch`, { previewed, hosp_off }),

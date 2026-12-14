@@ -1554,6 +1554,7 @@ a.app-card:hover { border-color: var(--line-strong); }
 .msg-seg button { border: 0; background: none; font: inherit; font-weight: 600; color: var(--stone); padding: 8px 12px; border-radius: var(--radius-sm); cursor: pointer; display: inline-flex; gap: 4px; align-items: center; }
 .msg-seg button[aria-pressed='true'] { background: var(--surface); color: var(--bark); box-shadow: var(--shadow-1); }
 .msg-check-row { display: flex; gap: 8px; align-items: center; font-size: 14px; }
+.msg-hours { width: 64px; display: inline-block; padding: 2px 8px; margin: 0 4px; }
 .msg-check-row input { width: 18px; height: 18px; accent-color: var(--acacia); margin: 0; }
 .msg-homes { display: flex; flex-wrap: wrap; gap: 16px; }
 .msg-text { font: inherit; font-size: 14px; line-height: 1.55; width: 100%; min-height: 280px; padding: 12px; border-radius: var(--radius); border: 1px solid var(--line-strong); background: var(--surface); color: var(--bark); resize: vertical; }

@@ -121,6 +121,7 @@ class ScheduledRule(SQLModel, table=True):
     hosp_json: str = ""  # imported from Hospitable: {"title": …, "match": [titles or phrases]}
     switch_json: str = ""  # switch-over checklist: {"previewed": bool, "hosp_off": bool}
     note: str = ""  # shown at the top of the editor (import notes)
+    soon_json: str = ""  # short-notice version: {"hours": 72, "body": "…"} used when check-in is closer than that at send time
 
 
 class ScheduledSend(SQLModel, table=True):
@@ -149,6 +150,7 @@ NEW_COLUMNS = {
     "scheduledrule": [
         ("kind", "VARCHAR DEFAULT 'template'"), ("ai_json", "VARCHAR DEFAULT ''"), ("images_json", "VARCHAR DEFAULT ''"),
         ("hosp_json", "VARCHAR DEFAULT ''"), ("switch_json", "VARCHAR DEFAULT ''"), ("note", "VARCHAR DEFAULT ''"),
+        ("soon_json", "VARCHAR DEFAULT ''"),
     ],
     "scheduledsend": [("target", "VARCHAR DEFAULT 'reservation'"), ("notes", "VARCHAR DEFAULT ''")],
 }
@@ -245,6 +247,28 @@ def _clock(iso: str, default: time) -> time:
 
 def stay_cin(stay: dict, cin: time) -> time:
     return _clock(stay.get("check_in_at", ""), cin)
+
+
+def _soon(rule: ScheduledRule) -> dict:
+    x = _jl(rule.soon_json or "", {})
+    return {"hours": int(x.get("hours") or 72), "body": x.get("body") or ""}
+
+
+def is_soon(hours: int, stay: dict, cin: time, at: datetime | None = None) -> bool:
+    """Check-in is less than `hours` away at `at` (default now)."""
+    try:
+        arrive = datetime.combine(date.fromisoformat(stay["arrival"][:10]), stay_cin(stay, cin))
+    except (KeyError, ValueError):
+        return False
+    return arrive - (at or datetime.now()) < timedelta(hours=hours)
+
+
+def body_for(rule: ScheduledRule, stay: dict, cin: time, at: datetime | None = None) -> str:
+    """The rule's text for this stay: the short-notice version when check-in is close, else the usual one."""
+    soon = _soon(rule)
+    if soon["body"].strip() and is_soon(soon["hours"], stay, cin, at):
+        return soon["body"]
+    return rule.body
 
 
 def stay_cout(stay: dict, cout: time) -> time:
@@ -636,7 +660,7 @@ async def _compose(db: Session, rule: ScheduledRule, stay: dict, host: str, cin:
             t, _missing = render_full(rule.body, vals)
             return t, notes + " Used the backup template instead."
         return text, "HOLD: " + notes
-    text, missing = render_full(rule.body, vals)
+    text, missing = render_full(body_for(rule, stay, cin), vals)
     return text, ""
 
 
@@ -726,7 +750,7 @@ def _rule_out(r: ScheduledRule) -> dict:
         "id": r.id, "name": r.name, "body": r.body, "triggers": _triggers(r), "early_checkin": r.early_checkin,
         "homes": _homes(r), "mode": r.mode, "active": r.active,
         "kind": r.kind or "template", "ai": _ai(r), "images": _images(r) or _jl(r.images_json, []),
-        "hospitable": _hosp(r), "switch": _switch(r), "note": r.note or "", "group": group_of(r),
+        "hospitable": _hosp(r), "switch": _switch(r), "note": r.note or "", "group": group_of(r), "soon": _soon(r),
         "needs_text": (r.kind or "template") == "template" and not r.body.strip(),
     }
 
@@ -812,6 +836,11 @@ class AiSettings(BaseModel):
     weather: bool = False  # add the Open-Meteo forecast for the stay to Claude's facts
 
 
+class SoonBody(BaseModel):
+    hours: int = 72
+    body: str = ""
+
+
 class RuleBody(BaseModel):
     name: str
     body: str = ""
@@ -823,6 +852,7 @@ class RuleBody(BaseModel):
     kind: str = "template"
     ai: AiSettings | None = None
     images: list[str] = []
+    soon: SoonBody | None = None
 
 
 def _check(body: RuleBody) -> None:
@@ -853,6 +883,8 @@ def _check(body: RuleBody) -> None:
     for u in body.images:
         if not u.startswith("https://"):
             raise HTTPException(422, "Photos need a public link starting with https://")
+    if body.soon and body.soon.body.strip() and not 1 <= body.soon.hours <= 720:
+        raise HTTPException(422, "Use between 1 and 720 hours for the short-notice version.")
     if body.ai and not 20 <= body.ai.max_words <= 400:
         raise HTTPException(422, "Keep the length between 20 and 400 words.")
 
@@ -876,6 +908,7 @@ def _fields(body: RuleBody) -> dict:
         "triggers_json": json.dumps([t.model_dump() for t in body.triggers]),
         "kind": body.kind, "ai_json": json.dumps(body.ai.model_dump()) if body.ai else "",
         "images_json": json.dumps([u.strip() for u in body.images if u.strip()]),
+        "soon_json": json.dumps(body.soon.model_dump()) if body.soon and body.soon.body.strip() else "",
     }
 
 
@@ -982,6 +1015,7 @@ class PreviewBody(BaseModel):
     body: str
     reservation_id: str = ""
     home: str = ""
+    soon_hours: int = 0  # previewing the short-notice version: say whether this stay would get it
 
 
 @router.post("/api/scheduled/preview")
@@ -998,7 +1032,8 @@ async def preview(body: PreviewBody, db: Session = Depends(require_login)):
     vals = values_for(stay, get_setting(db, "owner_name") or "", checkin_time(db), checkout_time(db), db)
     text, missing = render_full(body.body, vals)
     later = [m for m in missing if m == "smartlock_code"]
-    return {"text": text, "missing": [m for m in missing if m not in later], "later": later,
+    gets_soon = is_soon(body.soon_hours, stay, checkin_time(db)) if body.soon_hours else None
+    return {"text": text, "gets_soon": gets_soon, "missing": [m for m in missing if m not in later], "later": later,
             "sample": not stay.get("id"), "stay": {k: stay.get(k) for k in ("id", "guest_name", "property_name", "arrival", "departure")}}
 
 
@@ -1113,7 +1148,7 @@ async def compose(body: ComposeBody, db: Session = Depends(require_login)):
         raise HTTPException(404, "Savannah can't find this stay in the calendar. Try again in a minute.")
     host = get_setting(db, "owner_name") or ""
     text, notes = await _compose(db, rule, stay, host, checkin_time(db), checkout_time(db))
-    _, missing = render_full(rule.body, values_for(stay, host, checkin_time(db), checkout_time(db), db)) if rule.kind != "ai" else ("", [])
+    _, missing = render_full(body_for(rule, stay, checkin_time(db)), values_for(stay, host, checkin_time(db), checkout_time(db), db)) if rule.kind != "ai" else ("", [])
     if missing:
         notes = "Savannah couldn't fill: " + ", ".join(FIELDS.get(m, m) for m in missing) + ". Fill it in before sending."
     return {"text": text, "notes": notes[6:] if notes.startswith("HOLD: ") else notes}
@@ -1274,7 +1309,7 @@ async def upcoming(refresh: bool = False, db: Session = Depends(require_login)):
             continue
         text = ""
         if r.kind != "ai":
-            text, _missing = render_full(r.body, values_for(s, host, cin, cout, db))
+            text, _missing = render_full(body_for(r, s, cin, due), values_for(s, host, cin, cout, db))
         items.append({
             "source": "savannah", "id": key, "rule_id": r.id, "title": r.name,
             "text": text or "Claude writes this one when it's due.", "due_at": due.isoformat(timespec="minutes"),

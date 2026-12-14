@@ -54,6 +54,7 @@ export default function MessageEditor() {
           setForm({
             name: r.name, body: r.body, triggers: r.triggers, early_checkin: r.early_checkin, homes: r.homes, mode: r.mode, active: r.active,
             kind: r.kind || 'template', ai: r.kind === 'ai' ? { ...NEW_AI, ...r.ai } : undefined, images: r.images || [],
+            soon: r.soon?.body ? r.soon : null,
           })
         }
       })
@@ -157,6 +158,8 @@ export default function MessageEditor() {
             ? <AiFields ai={{ ...NEW_AI, ...form.ai }} onChange={(ai) => set({ ai })} fields={info.fields || {}} />
             : <BodyField body={form.body} onChange={(body) => set({ body })} fields={info.fields || {}} extra={extra} />}
 
+          {!isAi && <SoonField soon={form.soon ?? null} onChange={(soon) => set({ soon })} fields={info.fields || {}} extra={extra} />}
+
           {isAi && (
             <BodyField body={form.body} onChange={(body) => set({ body })} fields={info.fields || {}} extra={extra}
               label="Backup template (optional)" hint="Sent instead if you pick “Send a backup template” and Claude can’t write a message that passes the checks." />
@@ -193,7 +196,7 @@ export default function MessageEditor() {
         <aside className="msg-side">
           {isAi
             ? <AiPreview ai={{ ...NEW_AI, ...form.ai }} info={info} home={prop?.home || ''} />
-            : <Preview body={form.body} info={info} home={prop?.home || ''} onPreviewed={() => rule?.hospitable?.match?.length && !rule.switch?.previewed && api.schedSwitch(rule.id, true, !!rule.switch?.hosp_off).then(setRule).catch(() => {})} />}
+            : <Preview body={form.body} info={info} home={prop?.home || ''} soon={form.soon?.body ? form.soon : null} onPreviewed={() => rule?.hospitable?.match?.length && !rule.switch?.previewed && api.schedSwitch(rule.id, true, !!rule.switch?.hosp_off).then(setRule).catch(() => {})} />}
           {rule?.hospitable?.match?.length ? <SwitchOver rule={rule} onRule={(r) => { setRule(r); setForm({ ...form, active: r.active }) }} onError={setError} /> : null}
         </aside>
       </div>
@@ -286,6 +289,27 @@ function BodyField({ body, onChange, fields, extra, label = 'Message', hint }: {
       </div>
       {hasCode && <span className="msg-hint">Door code: Savannah asks Hospitable for it when the message goes out. So far Hospitable has returned no door code for any of your stays, so this message will wait for your OK every time (it never goes out blank). If the code is the same for every guest, add it as a home field instead.</span>}
       {unknown.length > 0 && <p className="error small" role="alert">Savannah can’t fill {unknown.map((u) => `%${u}%`).join(', ')}. Add it as a home field, or this message will wait for your OK instead of sending.</p>}
+    </div>
+  )
+}
+
+function SoonField({ soon, onChange, fields, extra }: {
+  soon: { hours: number; body: string } | null; onChange: (s: { hours: number; body: string } | null) => void; fields: Record<string, string>; extra: HomeField[]
+}) {
+  const [open, setOpen] = useState(!!soon?.body)
+  const hours = soon?.hours ?? 72
+  return (
+    <div className="msg-row">
+      <label className="msg-check-row">
+        <input type="checkbox" checked={open} onChange={(e) => { setOpen(e.target.checked); if (!e.target.checked) onChange(null); else onChange({ hours, body: soon?.body ?? '' }) }} />
+        <span>Send a different version when check-in is less than{' '}
+          <input className="msg-input msg-hours" type="number" min={1} max={720} value={hours} disabled={!open} aria-label="Hours before check-in"
+            onChange={(e) => onChange({ hours: Number(e.target.value) || 72, body: soon?.body ?? '' })} /> hours away</span>
+      </label>
+      {open && (
+        <BodyField body={soon?.body ?? ''} onChange={(body) => onChange({ hours, body })} fields={fields} extra={extra}
+          label="Short-notice version" hint={`Goes out instead of the message above when check-in is less than ${hours} hours away at the moment it’s sent.`} />
+      )}
     </div>
   )
 }
@@ -388,18 +412,27 @@ function firstStay(info: ScheduledInfo, home: string) {
   return (mine.find((s) => s.arrival.slice(0, 10) >= today) || mine[0])?.id || ''
 }
 
-function Preview({ body, info, home, onPreviewed }: { body: string; info: ScheduledInfo; home: string; onPreviewed: () => void }) {
+function Preview({ body, info, home, soon, onPreviewed }: { body: string; info: ScheduledInfo; home: string; soon: { hours: number; body: string } | null; onPreviewed: () => void }) {
   const first = firstStay(info, home)
   const [stay, setStay] = useState(first)
   const [out, setOut] = useState<{ text: string; missing: string[]; later: string[]; sample: boolean } | null>(null)
+  const [which, setWhich] = useState<'' | 'soon' | 'usual'>('')
   const [err, setErr] = useState('')
   useEffect(() => {
     const t = setTimeout(() => {
-      api.schedPreview(body, stay, home).then((x) => { setOut(x); setErr(''); if (x.text.trim() && !x.sample) onPreviewed() }).catch((e: ApiError) => setErr(e.message))
+      const usesSoon = !!soon
+      const go = async () => {
+        const main = await api.schedPreview(body, stay, home, soon?.hours || 0)
+        const short = usesSoon ? await api.schedPreview(soon!.body, stay, home) : null
+        const pick = short && main.gets_soon ? short : main
+        setOut({ ...pick, sample: main.sample }); setWhich(usesSoon ? (main.gets_soon ? 'soon' : 'usual') : '')
+        setErr(''); if (main.text.trim() && !main.sample) onPreviewed()
+      }
+      go().catch((e: ApiError) => setErr(e.message))
     }, 300)
     return () => clearTimeout(t)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [body, stay, home])
+  }, [body, stay, home, soon?.body, soon?.hours])
   return (
     <div className="msg-preview">
       <div className="btn-row"><strong>Preview</strong><span className="msg-grow" /><StayPicker info={info} home={home} value={stay} onChange={setStay} /></div>
@@ -407,6 +440,7 @@ function Preview({ body, info, home, onPreviewed }: { body: string; info: Schedu
       {out && (body.trim()
         ? <div className="msg-bubble">{out.text}</div>
         : <p className="muted small">Write the message to see it here.</p>)}
+      {which && <p className="msg-hint">{which === 'soon' ? `Check-in is less than ${soon?.hours} hours away for this stay, so it gets the short-notice version.` : `Check-in is more than ${soon?.hours} hours away for this stay, so it gets the usual message.`}</p>}
       {out?.sample && <p className="msg-hint">No upcoming stay at this home, so this uses a sample guest.</p>}
       {out && out.later.length > 0 && <p className="msg-hint">The door code would come from Hospitable at send time. Hospitable hasn’t returned one for your stays so far, so this would wait for your OK.</p>}
       {out && out.missing.length > 0 && <p className="error small">Empty for this stay: {out.missing.join(', ')}. It would wait for your OK.</p>}
