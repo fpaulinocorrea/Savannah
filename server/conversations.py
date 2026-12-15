@@ -18,15 +18,64 @@ def _path(reservation_id: str):
     return config.CONVERSATIONS_DIR / f"{safe}.json"
 
 
+PHOTO_ONLY = "📷 Photo"  # stands in for the text of a message that is only pictures
+
+
+def _image_links(m: dict) -> list[str]:
+    out = []
+    for a in m.get("attachments") or []:
+        if isinstance(a, dict) and (a.get("type") or "image") == "image" and str(a.get("url") or "").startswith("https://"):
+            out.append(a["url"])
+    return out
+
+
 def clean_messages(raw: list[dict]) -> list[dict]:
     msgs = []
     for m in raw:
         body = (m.get("body") or "").strip()
-        if not body:
+        links = _image_links(m)
+        if not body and not links:
             continue
-        msgs.append({"id": str(m.get("id", "")), "role": message_role(m), "body": body, "at": m.get("created_at") or ""})
+        msg = {"id": str(m.get("id", "")), "role": message_role(m), "body": body or PHOTO_ONLY, "at": m.get("created_at") or ""}
+        if links:
+            msg["image_links"] = links  # Hospitable's links expire within the hour; fetch_images keeps a copy
+        msgs.append(msg)
     msgs.sort(key=lambda m: m["at"])
     return msgs
+
+
+def attachment_path(name: str):
+    safe = re.sub(r"[^A-Za-z0-9_.-]", "", name)
+    return config.ATTACHMENTS_DIR / safe if safe and not safe.startswith(".") else None
+
+
+async def fetch_images(msgs: list[dict]) -> None:
+    """Save each photo to data/attachments/ (once) and point the message at the saved copy."""
+    import httpx
+
+    todo = [m for m in msgs if m.get("image_links")]
+    if not todo:
+        return
+    config.ATTACHMENTS_DIR.mkdir(parents=True, exist_ok=True)
+    async with httpx.AsyncClient(timeout=30, follow_redirects=True) as client:
+        for m in todo:
+            images = []
+            for i, url in enumerate(m.pop("image_links")):
+                base = re.sub(r"[^A-Za-z0-9_-]", "", m["id"]) + f"-{i}"
+                have = next(iter(config.ATTACHMENTS_DIR.glob(base + ".*")), None)
+                if not have:
+                    try:
+                        r = await client.get(url)
+                        r.raise_for_status()
+                    except httpx.HTTPError:
+                        continue  # try again next check, with a fresh link
+                    kind = r.headers.get("content-type", "").split(";")[0].strip()
+                    ext = {"image/png": "png", "image/gif": "gif", "image/webp": "webp", "image/heic": "heic"}.get(kind, "jpg")
+                    have = config.ATTACHMENTS_DIR / f"{base}.{ext}"
+                    have.write_bytes(r.content)
+                images.append(f"/api/attachments/{have.name}")
+            if images:
+                m["images"] = images
 
 
 def save(reservation: dict, messages: list[dict]) -> None:

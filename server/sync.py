@@ -97,8 +97,11 @@ _inquiry_messages: dict[str, list] = {}  # inquiry id → messages that came wit
 async def _messages(api: Hospitable, summary: dict) -> list[dict]:
     if summary.get("kind") == "inquiry":
         # Hospitable can't GET inquiry messages one by one; they come with the list (or not at all).
-        return conversations.clean_messages(_inquiry_messages.get(summary["id"], []))
-    return conversations.clean_messages(await api.messages(summary["id"]))
+        msgs = conversations.clean_messages(_inquiry_messages.get(summary["id"], []))
+    else:
+        msgs = conversations.clean_messages(await api.messages(summary["id"]))
+    await conversations.fetch_images(msgs)
+    return msgs
 
 
 def is_inquiry(reservation_id: str) -> bool:

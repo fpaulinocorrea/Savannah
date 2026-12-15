@@ -42,7 +42,7 @@ export type GuestsInfo = {
 }
 
 export type HooksInfo = { host: string; link: string; last_at: string | null; last_action: string; count: number }
-export type Message = { id: string; role: 'guest' | 'host'; body: string; at: string }
+export type Message = { id: string; role: 'guest' | 'host'; body: string; at: string; images?: string[] }
 
 /** Booking-site group, as the server sorts conversations for the inbox filter. */
 export type Channel = 'airbnb' | 'vrbo' | 'direct' | 'other'

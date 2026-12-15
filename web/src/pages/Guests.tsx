@@ -544,7 +544,14 @@ function ConversationView({ id, claudeReady, onChanged, listActs }: { id: string
       <div className="convo-messages">
         {c.messages.map((m, i) => (
           <div key={m.id} className={`msg ${m.role === 'guest' ? 'msg-guest' : 'msg-you'}`}>
-            <p className={`bubble ${m.role === 'guest' ? 'bubble-guest' : 'bubble-you'}`}>{m.body}</p>
+            {m.images?.map((src) => (
+              <a key={src} href={src} target="_blank" rel="noreferrer" className={`msg-photo ${m.role === 'guest' ? 'msg-photo-guest' : 'msg-photo-you'}`}>
+                <img src={src} alt={m.role === 'guest' ? 'Photo from the guest' : 'Photo you sent'} loading="lazy" />
+              </a>
+            ))}
+            {!(m.images?.length && m.body === '📷 Photo') && (
+              <p className={`bubble ${m.role === 'guest' ? 'bubble-guest' : 'bubble-you'}`}>{m.body}</p>
+            )}
             <span className="msg-time">
               {m.role === 'host' ? 'You, ' : ''}{messageTime(m.at)}
               {c.needs_reply && i === c.messages.length - 1 && <span className="tag-wait msg-tag">Needs reply</span>}

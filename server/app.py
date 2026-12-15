@@ -609,6 +609,15 @@ def skip_draft(draft_id: int, db: Session = Depends(require_login)):
     return {"ok": True}
 
 
+@app.get("/api/attachments/{name}")
+def attachment(name: str, db: Session = Depends(require_login)):
+    """A photo a guest sent in chat (saved in data/attachments/)."""
+    p = conversations.attachment_path(name)
+    if not p or not p.is_file():
+        raise HTTPException(404, "Photo not found.")
+    return FileResponse(p, headers={"Cache-Control": "private, max-age=31536000, immutable"})
+
+
 @app.api_route("/api/{rest:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"])
 def api_not_found(rest: str):
     return JSONResponse({"detail": "Not found."}, status_code=404)

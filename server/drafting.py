@@ -1,5 +1,6 @@
 """Writing a reply in your voice with Claude."""
 
+import base64
 import os
 
 import anthropic
@@ -50,6 +51,36 @@ def _format_thread(messages: list[dict]) -> str:
     return "\n".join(lines)
 
 
+MAX_PHOTOS = 4
+_MEDIA = {"jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png", "gif": "image/gif", "webp": "image/webp"}
+
+
+def _guest_photos(messages: list[dict]) -> list[dict]:
+    """The photos the guest sent since your last reply, as picture blocks for Claude (newest few)."""
+    names = []
+    for m in reversed(messages):
+        if m["role"] != "guest":
+            break
+        for src in reversed(m.get("images") or []):
+            names.append(src.rsplit("/", 1)[-1])
+    blocks = []
+    for name in reversed(names[:MAX_PHOTOS]):
+        p = conversations.attachment_path(name)
+        media = _MEDIA.get(name.rsplit(".", 1)[-1].lower()) if p else None
+        if not media or not p.is_file() or p.stat().st_size > 5_000_000:
+            continue  # Claude can't read this kind or size of picture
+        data = base64.standard_b64encode(p.read_bytes()).decode()
+        blocks.append({"type": "image", "source": {"type": "base64", "media_type": media, "data": data}})
+    return blocks
+
+
+def _photo_note(photos: list[dict]) -> str:
+    if not photos:
+        return ""
+    return (f"\n\nThe guest's photo{'s are' if len(photos) > 1 else ' is'} attached above (the messages marked 📷 Photo). "
+            "Look at what it shows and reply to it, but only describe what you can clearly see.")
+
+
 async def write_reply(api_key: str, host_name: str, reservation: dict, messages: list[dict], adjust: str = "") -> str:
     last_guest = "\n".join(m["body"] for m in messages[-3:] if m["role"] == "guest") or messages[-1]["body"]
     examples = conversations.similar(last_guest, reservation.get("property_name", ""))
@@ -69,8 +100,9 @@ Stay: {reservation.get('arrival')} to {reservation.get('departure')}
 
 Write your next reply to the guest. {_length_rule(reply_skills.usual_length(), adjust)} {ADJUST.get(adjust, '')}"""
 
+    photos = _guest_photos(messages)
     host = host_name or "the host"
-    draft = await _ask(api_key, _with_guide(SYSTEM, host), prompt)
+    draft = await _ask(api_key, _with_guide(SYSTEM, host), prompt + _photo_note(photos), photos)
     return await _humanize(api_key, draft, last_guest, examples, adjust)
 
 
@@ -101,8 +133,9 @@ What you typed:
 </typed>
 
 Improve what you typed. Keep it about as short as you typed it. {ADJUST.get(adjust, '')}"""
+    photos = _guest_photos(messages)
     host = host_name or "the host"
-    draft = await _ask(api_key, _with_guide(IMPROVE, host), prompt)
+    draft = await _ask(api_key, _with_guide(IMPROVE, host), prompt + _photo_note(photos), photos)
     return await _humanize(api_key, draft, context, examples, adjust)
 
 
@@ -143,14 +176,15 @@ Reply to rewrite:
     raise DraftError("Claude couldn't write a ready-to-send reply. Try Rewrite, or type it yourself.")
 
 
-async def _ask(api_key: str, system: str | list, prompt: str) -> str:
+async def _ask(api_key: str, system: str | list, prompt: str, images: list[dict] | None = None) -> str:
     client = anthropic.AsyncAnthropic(api_key=api_key)
+    content = [*images, {"type": "text", "text": prompt}] if images else prompt
     try:
         res = await client.messages.create(
             model=MODEL,
             max_tokens=700,
             system=system,
-            messages=[{"role": "user", "content": prompt}],
+            messages=[{"role": "user", "content": content}],
         )
     except anthropic.AuthenticationError:
         raise DraftError("The Claude key wasn't accepted. Paste a fresh key in Settings.")

@@ -9,6 +9,7 @@ ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = Path(os.environ.get("SAVANNAH_DATA", ROOT / "data"))
 DB_PATH = DATA_DIR / "savannah.db"
 CONVERSATIONS_DIR = DATA_DIR / "conversations"  # past guest chats (Phase 2)
+ATTACHMENTS_DIR = DATA_DIR / "attachments"  # photos guests send in chat
 
 WEB_DIR = ROOT / "web" / "dist"  # the built screens
 IMPORTS_DIR = ROOT / "imports"  # drop QuickBooks exports here

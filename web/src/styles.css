@@ -413,6 +413,10 @@ a.app-card:hover { border-color: var(--line-strong); }
 .bubble-guest { background: var(--haze); border: 1px solid var(--line); border-bottom-left-radius: 6px; justify-self: start; }
 .bubble-you { background: var(--acacia-soft); color: var(--acacia-ink); border-bottom-right-radius: 6px; justify-self: end; }
 .bubble-old { font-size: 15px; opacity: 0.75; }
+.msg-photo { display: block; max-width: min(320px, 88%); border-radius: 14px; overflow: hidden; border: 1px solid var(--line); }
+.msg-photo img { display: block; width: 100%; height: auto; max-height: 420px; object-fit: cover; }
+.msg-photo-guest { justify-self: start; }
+.msg-photo-you { justify-self: end; }
 
 .reply { display: grid; gap: 4px; justify-self: end; width: 92%; }
 .reply-label { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 600; color: var(--acacia); justify-self: end; }
