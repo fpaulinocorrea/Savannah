@@ -5,6 +5,7 @@
 /* Hallmark · waive 39b · the nights strip is a chart of real prices whose bars are the controls · each night's bar height is its price, so the tap target is the bar itself */
 /* Hallmark · waive 29 · smoked glass with a lit edge over the Red Rocks photograph · Dusk's own product surface, used once for the planner and the nav */
 /* Hallmark · answered F5 · the close control of the booking sheet sits on slate and needs a visible target on a dark sheet */
+/* Hallmark · answered F7 · the listings ribbon is a row of links hung under the floating pill nav, so it takes the nav's pill; on phones it stacks and takes the card radius */
 /* Hallmark · dismissed 41 · the hero photo figure holds only an image; its text lives in .hero__text, set in --color-ink */
 /* Hallmark · dismissed 49 · the tour tabs are two-line rows by design, the room name over one muted line, inside a ruled list */
 /* Hallmark · waive 77 · the reviews band holds one guest's words at section size beside both Airbnb ratings · a quote set large is the statement, and more quotes broke the screen word budget */
@@ -65,6 +66,22 @@
 .hero__scrim { position: absolute; inset: 0; z-index: -1; background:
   radial-gradient(ellipse 60% 55% at 18% 88%, var(--scrim-fog), transparent 75%),
   linear-gradient(to bottom, color-mix(in oklab, var(--color-shade) 28%, transparent) 0%, transparent 22%, transparent 42%, color-mix(in oklab, var(--color-paper) 70%, transparent) 78%, var(--color-paper) 100%); }
+/* listed: the same homes on Airbnb and Vrbo, a ribbon under the nav */
+.listed { position: absolute; inset: calc(var(--space-md) + var(--nav-h) + var(--space-md)) var(--space-md) auto; width: fit-content; max-width: calc(100% - 2 * var(--space-md)); margin-inline: auto; display: flex; align-items: center; gap: var(--space-sm); padding: var(--space-3xs) var(--space-3xs) var(--space-3xs) var(--space-md); border-radius: var(--radius-pill); background: color-mix(in oklab, var(--color-shade) 62%, transparent); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--color-light) 12%, transparent); }
+.listed__lead { margin: 0; color: var(--color-ink-2); font-size: var(--text-sm); white-space: nowrap; }
+.listed__homes { display: flex; align-items: center; margin: 0; padding: 0; list-style: none; }
+.listed__home { display: flex; align-items: center; gap: var(--space-3xs); padding: var(--space-3xs); }
+.listed__home + .listed__home { border-left: 1px solid color-mix(in oklab, var(--color-light) 14%, transparent); }
+.listed__photo { width: 32px; height: 32px; border-radius: 50%; object-fit: cover; }
+.listed__name { padding: 0 var(--space-xs) 0 var(--space-2xs); color: var(--color-ink); font-size: var(--text-sm); font-weight: 600; }
+.listed__link { display: inline-flex; align-items: center; gap: var(--space-2xs); min-height: 36px; padding: 0 var(--space-sm); border-radius: var(--radius-pill); color: var(--color-ink-2); font-size: var(--text-sm); text-decoration: none; white-space: nowrap; transition: background-color var(--dur-short) var(--ease-out), color var(--dur-short) var(--ease-out); }
+.listed__link b { color: var(--color-ink); font-weight: 600; }
+.listed__link:hover { background: color-mix(in oklab, var(--color-light) 10%, transparent); color: var(--color-ink); }
+.listed__link:active { background: color-mix(in oklab, var(--color-light) 16%, transparent); }
+.listed__link:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+@media (max-width: 52rem) { .listed__lead { display: none; } .listed { padding-left: var(--space-3xs); } }
+@media (max-width: 40rem) { .listed { border-radius: var(--radius-card); } .listed__homes { flex-direction: column; align-items: stretch; } .listed__home + .listed__home { border-left: 0; border-top: 1px solid color-mix(in oklab, var(--color-light) 14%, transparent); } .listed__name { flex: 1; } .listed__link { padding: 0 var(--space-xs); } }
+
 .hero__inner { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: var(--space-3xl); align-items: end; }
 .hero__text { display: grid; gap: var(--space-lg); padding-bottom: var(--space-md); }
 .hero h1 { max-width: 13ch; font-size: clamp(2.5rem, 4.2vw + 0.5rem, 4.5rem); line-height: 1.03; text-shadow: 0 2px 24px color-mix(in oklab, var(--color-shade) 55%, transparent); }
@@ -339,3 +356,6 @@ body:has(.dock:not(.is-away):not([hidden])) .foot { padding-bottom: calc(var(--s
 .book .form__help:empty { display: none; }
 .nights__strip::after { content: ""; width: var(--space-md); }
 @media (max-width: 40rem) { .home-row__price .c { display: none; } .home-row__price { min-width: 0; } }
+
+/* phones: room under the nav for the stacked listings ribbon */
+@media (max-width: 40rem) { .hero__photo, .hero__scrim { min-height: calc(var(--nav-h) + var(--space-4xl) * 2); } }
