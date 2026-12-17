@@ -9,7 +9,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 from sqlmodel import Session, select
 
-from . import VERSION, accounts_api, books_api, contractors, calendar_api, conviction, conviction_api, conviction_decisions, conviction_fundamentals, conviction_news, conviction_stock, escrow, config, conversations, drafting, hooks, plaid, reports_api, scheduled, sync
+from . import VERSION, accounts_api, books_api, contractors, calendar_api, conviction, conviction_api, conviction_decisions, conviction_fundamentals, conviction_news, conviction_stock, escrow, config, conversations, drafting, hooks, plaid, reports_api, scheduled, site_api, sync
 from .auth import (
     COOKIE,
     MIN_PASSWORD,
@@ -30,7 +30,7 @@ from .netinfo import phone_urls
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     init_db()
-    tasks = [asyncio.create_task(sync.watcher()), asyncio.create_task(plaid.watcher()), asyncio.create_task(conviction.watcher()), asyncio.create_task(conviction.quotes_watcher()), asyncio.create_task(conviction_news.watcher()), asyncio.create_task(conviction_fundamentals.watcher())]
+    tasks = [asyncio.create_task(sync.watcher()), asyncio.create_task(plaid.watcher()), asyncio.create_task(conviction.watcher()), asyncio.create_task(conviction.quotes_watcher()), asyncio.create_task(conviction_news.watcher()), asyncio.create_task(conviction_fundamentals.watcher()), asyncio.create_task(site_api.watcher())]
     yield
     for t in tasks:
         t.cancel()
@@ -49,6 +49,8 @@ app.include_router(conviction_api.router)
 app.include_router(conviction_decisions.router)
 app.include_router(conviction_news.router)
 app.include_router(conviction_stock.router)
+app.include_router(site_api.router)
+app.middleware("http")(site_api.only_the_website)
 
 
 def set_cookie(response: Response, token: str) -> None:
@@ -467,16 +469,19 @@ async def send_reply(reservation_id: str, body: ReplyBody, db: Session = Depends
         raise HTTPException(422, "Write a reply before sending.")
     if "[ADD:" in text.upper():
         raise HTTPException(422, "Fill in the [ADD: …] part before sending.")
-    token = get_setting(db, "hospitable_token")
-    if not token:
-        raise HTTPException(409, "Connect Hospitable in Settings first.")
-    if not conversations.load(reservation_id):
-        raise HTTPException(404, "Conversation not found.")
-    try:
-        async with Hospitable(token) as api:
-            sent = await api.send(reservation_id, text, inquiry=sync.is_inquiry(reservation_id))
-    except HospitableError as e:
-        raise HTTPException(502, str(e))
+    if site_api.is_site(reservation_id):  # a website guest: the reply shows on their private page
+        sent = site_api.deliver(reservation_id, text)
+    else:
+        token = get_setting(db, "hospitable_token")
+        if not token:
+            raise HTTPException(409, "Connect Hospitable in Settings first.")
+        if not conversations.load(reservation_id):
+            raise HTTPException(404, "Conversation not found.")
+        try:
+            async with Hospitable(token) as api:
+                sent = await api.send(reservation_id, text, inquiry=sync.is_inquiry(reservation_id))
+        except HospitableError as e:
+            raise HTTPException(502, str(e))
     d = sync.open_draft_for(reservation_id)
     if d:
         d = db.get(Draft, d.id)
@@ -568,14 +573,17 @@ async def send_draft(draft_id: int, body: SendBody, db: Session = Depends(requir
         raise HTTPException(422, "Write a reply before sending.")
     if "[ADD:" in text.upper():
         raise HTTPException(422, "Fill in the [ADD: …] part before sending.")
-    token = get_setting(db, "hospitable_token")
-    if not token:
-        raise HTTPException(409, "Connect Hospitable in Settings first.")
-    try:
-        async with Hospitable(token) as api:
-            sent = await api.send(d.reservation_id, text, inquiry=sync.is_inquiry(d.reservation_id))
-    except HospitableError as e:
-        raise HTTPException(502, str(e))
+    if site_api.is_site(d.reservation_id):  # a website guest: the reply shows on their private page
+        sent = site_api.deliver(d.reservation_id, text)
+    else:
+        token = get_setting(db, "hospitable_token")
+        if not token:
+            raise HTTPException(409, "Connect Hospitable in Settings first.")
+        try:
+            async with Hospitable(token) as api:
+                sent = await api.send(d.reservation_id, text, inquiry=sync.is_inquiry(d.reservation_id))
+        except HospitableError as e:
+            raise HTTPException(502, str(e))
     d.draft_text, d.status, d.sent_at, d.updated_at = text, "sent", utcnow(), utcnow()
     db.add(d)
     db.commit()

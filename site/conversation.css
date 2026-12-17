@@ -1,0 +1,37 @@
+/* Hallmark · shape: Catalogue (the guest's private page) · genre: modern-minimal · theme: Dusk (by request) · job: book · draw: 6db4f5
+ * hero: none (app screen) · nav: wordmark only · footer: none · imagery: none · signature: the stay and its messages side by side · dusk: ridge/periwinkle-apricot/glass
+ * axes: dark/grotesk-sans/cool · posture: committed · contrast: pass · fold: pass · v2.0.0 */
+/* Hallmark · pre-emit critique: P3 H5 E4 S4 R5 V3 · weakest: V, it shares the main page's system on purpose; it is the same site */
+.talk { min-height: 100dvh; background: radial-gradient(ellipse 70% 50% at 80% 0%, color-mix(in oklab, var(--color-accent-deep) 22%, transparent), transparent 70%), var(--color-paper); }
+.talk__top { display: flex; align-items: center; min-height: 88px; }
+.talk__grid { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: var(--space-3xl); align-items: start; padding-block: var(--space-xl) var(--space-3xl); }
+.talk__stay { display: grid; gap: var(--space-lg); position: sticky; top: var(--space-xl); }
+.talk__title { font-size: var(--text-display-s); max-width: 14ch; }
+.talk__lead { color: var(--color-ink-2); }
+.talk__facts { margin: 0; border-top: var(--rule-hair) solid var(--color-rule); }
+.talk__facts > div { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: var(--space-md); padding-block: var(--space-sm); border-bottom: var(--rule-hair) solid var(--color-rule); }
+.talk__facts dt { color: var(--color-muted); font-size: var(--text-sm); }
+.talk__facts dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.talk__facts .c { color: var(--color-muted); }
+.talk__state { display: inline-flex; align-items: center; gap: var(--space-2xs); }
+.talk__state svg { width: 16px; height: 16px; color: var(--color-accent); }
+.talk__state.is-wait svg { color: var(--color-accent-2); }
+.talk__chat { display: grid; grid-template-rows: minmax(0, 1fr) auto; min-height: 520px; max-height: calc(100dvh - 160px); padding: var(--space-lg); }
+.talk__msgs { display: flex; flex-direction: column; gap: var(--space-md); margin: 0; padding: 0 0 var(--space-md); list-style: none; overflow-y: auto; }
+.talk__msgs li { display: grid; gap: var(--space-2xs); max-width: 80%; }
+.talk__msgs .you { align-self: flex-end; justify-items: end; }
+.talk__msgs p { padding: var(--space-sm) var(--space-md); border-radius: var(--radius-card); background: var(--row-on); white-space: pre-wrap; overflow-wrap: break-word; max-width: none; }
+.talk__msgs .you p { background: var(--color-accent); color: var(--color-accent-ink); }
+.talk__msgs time { color: var(--color-muted); font-size: var(--text-xs); padding-inline: var(--space-xs); }
+.talk__empty { align-self: center; margin: auto; color: var(--color-muted); text-align: center; max-width: 30ch; }
+.talk__reply { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-sm); align-items: end; padding-top: var(--space-md); border-top: var(--rule-hair) solid var(--color-rule); }
+.talk__reply textarea { width: 100%; min-height: 48px; max-height: 200px; padding: var(--space-sm) var(--space-md); border: 1px solid var(--color-muted); border-radius: var(--radius-inner); background: var(--color-paper); color: var(--color-ink); resize: vertical; outline: 2px solid transparent; outline-offset: 1px; }
+.talk__reply textarea:hover { border-color: var(--color-ink-2); }
+.talk__reply textarea:focus-visible { outline-color: var(--color-focus); }
+.talk__reply textarea[aria-invalid="true"] { border-color: var(--color-error); }
+.talk__reply .form__help { grid-column: 1 / -1; }
+@media (max-width: 60rem) {
+  .talk__grid { grid-template-columns: minmax(0, 1fr); gap: var(--space-xl); }
+  .talk__stay { position: static; }
+  .talk__chat { max-height: none; min-height: 420px; padding: var(--space-md); }
+}

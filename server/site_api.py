@@ -1,0 +1,674 @@
+"""The guest website: your two homes, live prices from Hospitable, book and pay, or just ask.
+
+Pages live in site/ (plain HTML, CSS and a little JavaScript, no build step).
+Everything a visitor can reach is under /site. On its own public address (Settings → Website),
+the whole address is the website and nothing else of Savannah can be reached from it.
+
+What lands in Savannah:
+- A question → a new conversation in Guests (channel Direct), with a suggested reply.
+- A booking → the same, plus the payment (Stripe Checkout) and the nights closed in Hospitable,
+  so Airbnb and Vrbo can't sell them too.
+The guest gets a private link to their conversation; your replies from Savannah show up there.
+"""
+
+import asyncio
+import json
+import logging
+import re
+import secrets
+import time
+from datetime import date, datetime, timedelta, timezone
+
+import httpx
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse
+from pydantic import BaseModel
+from sqlmodel import Field, Session, SQLModel, select
+
+from . import config, conversations
+from .auth import require_login
+from .db import engine, get_setting, set_setting, utcnow
+from .hospitable import Hospitable, HospitableError
+
+log = logging.getLogger("savannah.site")
+router = APIRouter()
+
+SITE_DIR = config.ROOT / "site"
+PREFIX = "site-"  # conversation ids made by the website
+HOLD_MINUTES = 35  # a booking waiting on payment keeps its nights this long (Stripe's checkout lasts 30)
+MAX_NIGHTS = 60
+DAYS_AHEAD = 365
+
+# The two homes. Facts come from your Hospitable listings; nothing private (wifi, door codes) is here.
+HOMES = {
+    "craftsman": {
+        "id": "584f46b1-ee58-4d02-b78c-f291b178a39c",
+        "name": "The Craftsman House",
+        "cleaning_cents": 20000,
+    },
+    "cottage": {
+        "id": "aaf713a3-0a11-41d9-baa0-5e5d8eb59478",
+        "name": "The Cottage",
+        "cleaning_cents": 11000,
+    },
+}
+DEFAULT_TAX = 11.65  # % on nights and cleaning: what Airbnb collected on your recent Englewood stays. Confirm it.
+
+
+class SiteRequest(SQLModel, table=True):
+    """One visitor thread from the website: a question or a booking."""
+
+    id: str = Field(primary_key=True)  # also the conversation id in Guests
+    token: str = Field(index=True, unique=True)  # the guest's private link
+    kind: str = "message"  # message | booking
+    home: str = ""
+    arrival: str = ""
+    departure: str = ""
+    guests: int = 0
+    first_name: str = ""
+    last_name: str = ""
+    phone: str = ""
+    amount_cents: int = 0
+    breakdown: str = ""  # JSON of the quote shown to the guest
+    # message: open · booking: pending → paid | expired | requested (no card payments set up)
+    status: str = Field(default="open", index=True)
+    stripe_session: str = ""
+    blocked: str = ""  # "" | ok | the error from Hospitable
+    created_at: datetime = Field(default_factory=utcnow)
+    updated_at: datetime = Field(default_factory=utcnow)
+
+
+# ---------- settings ----------
+
+
+def settings(db: Session) -> dict:
+    try:
+        s = json.loads(get_setting(db, "site_settings") or "{}")
+    except ValueError:
+        s = {}
+    fees = s.get("cleaning_cents") or {}
+    return {
+        "host": s.get("host", ""),
+        "brand": s.get("brand") or "South Pearl",
+        "tax_percent": float(s["tax_percent"]) if "tax_percent" in s else DEFAULT_TAX,
+        "tax_confirmed": bool(s.get("tax_confirmed")),
+        "cleaning_cents": {k: int(fees.get(k, h["cleaning_cents"])) for k, h in HOMES.items()},
+        "stripe": bool(get_setting(db, "stripe_key")),
+        "stripe_test": (get_setting(db, "stripe_key") or "").startswith("sk_test"),
+    }
+
+
+_host_cache = {"at": 0.0, "host": ""}
+
+
+def site_host() -> str:
+    if time.time() - _host_cache["at"] > 30:
+        with Session(engine) as db:
+            _host_cache.update(at=time.time(), host=settings(db)["host"])
+    return _host_cache["host"]
+
+
+# ---------- the calendar, from Hospitable ----------
+
+_cal: dict[str, tuple[float, list[dict]]] = {}
+_cal_lock = asyncio.Lock()
+CAL_FRESH = 300  # seconds
+
+
+async def _calendar(home: str, fresh: bool = False) -> list[dict]:
+    """Every day for a year: available, price, minimum stay, closed for check-in or check-out."""
+    async with _cal_lock:
+        hit = _cal.get(home)
+        if hit and not fresh and time.time() - hit[0] < CAL_FRESH:
+            return hit[1]
+        with Session(engine) as db:
+            token = get_setting(db, "hospitable_token")
+        if not token:
+            raise HTTPException(503, "Booking is closed for a moment. Message us instead.")
+        start = date.today()
+        days: list[dict] = []
+        try:
+            async with Hospitable(token) as api:
+                for chunk in range(0, DAYS_AHEAD, 90):  # a few smaller asks instead of one big one
+                    a, b = start + timedelta(days=chunk), start + timedelta(days=min(chunk + 89, DAYS_AHEAD))
+                    data = await api._request("GET", f"/properties/{HOMES[home]['id']}/calendar",
+                                              params={"start_date": a.isoformat(), "end_date": b.isoformat()})
+                    for d in (data.get("data") or {}).get("days") or []:
+                        st = d.get("status") or {}
+                        days.append({
+                            "date": d["date"],
+                            "available": bool(st.get("available")),
+                            "price": int(((d.get("price") or {}).get("amount")) or 0),
+                            "min_stay": int(d.get("min_stay") or 1),
+                            "no_checkin": bool(d.get("closed_for_checkin")),
+                            "no_checkout": bool(d.get("closed_for_checkout")),
+                        })
+        except HospitableError as e:
+            log.warning("calendar for %s: %s", home, e)
+            if hit:
+                return hit[1]
+            raise HTTPException(503, "Couldn't load the calendar just now. Try again in a minute.")
+        seen = set()
+        days = [d for d in days if not (d["date"] in seen or seen.add(d["date"]))]
+        _cal[home] = (time.time(), days)
+        return days
+
+
+def _held(db: Session, home: str, exclude: str = "") -> set[str]:
+    """Nights held by website bookings: paid ones, and ones waiting on payment right now."""
+    cutoff = utcnow() - timedelta(minutes=HOLD_MINUTES)
+    rows = db.exec(select(SiteRequest).where(SiteRequest.home == home, SiteRequest.kind == "booking",
+                                             SiteRequest.status.in_(["pending", "paid"]))).all()
+    out = set()
+    for r in rows:
+        if r.id == exclude:
+            continue
+        made = r.created_at if r.created_at.tzinfo else r.created_at.replace(tzinfo=timezone.utc)
+        if r.status == "pending" and made < cutoff:
+            continue
+        out |= set(_nights(r.arrival, r.departure))
+    return out
+
+
+def _nights(arrival: str, departure: str) -> list[str]:
+    a, b = date.fromisoformat(arrival), date.fromisoformat(departure)
+    return [(a + timedelta(days=i)).isoformat() for i in range((b - a).days)]
+
+
+def _home(key: str) -> str:
+    if key not in HOMES:
+        raise HTTPException(404, "We don't know that home.")
+    return key
+
+
+def _quote(days: list[dict], held: set[str], s: dict, home: str, arrival: str, departure: str, guests: int) -> dict:
+    """The price for these dates, or the reason they can't be booked, in plain words."""
+    try:
+        a, b = date.fromisoformat(arrival), date.fromisoformat(departure)
+    except ValueError:
+        raise HTTPException(422, "Pick your dates.")
+    if a < date.today():
+        raise HTTPException(422, "That arrival date has passed.")
+    n = (b - a).days
+    if n < 1:
+        raise HTTPException(422, "Check-out has to be after check-in.")
+    if n > MAX_NIGHTS:
+        raise HTTPException(422, f"For stays over {MAX_NIGHTS} nights, send us a message.")
+    by_date = {d["date"]: d for d in days}
+    first = by_date.get(arrival)
+    if not first:
+        raise HTTPException(422, "Those dates are too far ahead to book online. Send us a message.")
+    if first["no_checkin"]:
+        raise HTTPException(422, "Check-in isn't possible that day. Try another.")
+    last_day = by_date.get(departure)
+    if last_day and last_day["no_checkout"]:
+        raise HTTPException(422, "Check-out isn't possible that day. Try another.")
+    if n < first["min_stay"]:
+        raise HTTPException(422, f"Stays starting that day are {first['min_stay']} nights or more.")
+    nights = []
+    for iso in _nights(arrival, departure):
+        d = by_date.get(iso)
+        if not d or not d["available"] or iso in held or d["price"] <= 0:
+            raise HTTPException(409, "Some of those nights are taken. Pick other dates.")
+        nights.append(d["price"])
+    cap = CAPACITY.get(home)
+    if guests < 1 or (cap and guests > cap):
+        raise HTTPException(422, f"This home sleeps up to {cap}." if cap else "How many guests?")
+    stay = sum(nights)
+    cleaning = s["cleaning_cents"][home]
+    taxes = round((stay + cleaning) * s["tax_percent"] / 100)
+    return {
+        "home": home, "name": HOMES[home]["name"], "arrival": arrival, "departure": departure, "guests": guests,
+        "nights": n, "nightly": nights, "stay_cents": stay, "cleaning_cents": cleaning,
+        "tax_percent": s["tax_percent"], "taxes_cents": taxes, "total_cents": stay + cleaning + taxes,
+    }
+
+
+CAPACITY = {"craftsman": 6, "cottage": 2}  # Hospitable's guest limits for each listing
+
+
+# ---------- small guards ----------
+
+_hits: dict[str, list[float]] = {}
+
+
+def _limit(request: Request, what: str, per_10min: int) -> None:
+    ip = request.headers.get("cf-connecting-ip") or (request.client.host if request.client else "?")
+    key, now = f"{what}:{ip}", time.time()
+    recent = [t for t in _hits.get(key, []) if now - t < 600]
+    if len(recent) >= per_10min:
+        raise HTTPException(429, "That's a lot of tries. Wait a few minutes, or text us.")
+    _hits[key] = recent + [now]
+
+
+def _phone(raw: str) -> str:
+    digits = re.sub(r"\D", "", raw or "")
+    if len(digits) == 10:
+        digits = "1" + digits
+    if not 11 <= len(digits) <= 15:
+        raise HTTPException(422, "Check your phone number. Include the area code.")
+    return "+" + digits
+
+
+def _name(raw: str, which: str) -> str:
+    v = re.sub(r"\s+", " ", (raw or "").strip())[:60]
+    if not v:
+        raise HTTPException(422, f"Add your {which}.")
+    return v
+
+
+def _base_url(request: Request) -> str:
+    """Where the guest's browser reaches the website, for links back from Stripe and the private link."""
+    host = request.headers.get("x-forwarded-host") or request.headers.get("host") or ""
+    proto = request.headers.get("x-forwarded-proto") or request.url.scheme
+    if host and host.split(":")[0] == site_host():
+        return f"https://{host}/"
+    return f"{proto}://{host}/site/"
+
+
+# ---------- landing in Savannah ----------
+
+
+def _summary(r: SiteRequest) -> dict:
+    kind = "stay" if r.kind == "booking" and r.status == "paid" else "inquiry"
+    status = {"paid": "confirmed", "pending": "waiting for payment", "requested": "request to book",
+              "expired": "payment not finished"}.get(r.status, "inquiry")
+    return {
+        "id": r.id, "guest_name": f"{r.first_name} {r.last_name}".strip(), "photo": "",
+        "property_name": HOMES[r.home]["name"] if r.home in HOMES else "",
+        "platform": "website", "arrival": r.arrival, "departure": r.departure,
+        "status": status, "kind": kind, "phone": r.phone, "guests": r.guests,
+    }
+
+
+def _note(r: SiteRequest) -> str:
+    """The line Savannah adds to the conversation about the booking itself."""
+    if r.kind != "booking":
+        return ""
+    total = f"${r.amount_cents / 100:,.2f}"
+    when = f"{r.arrival} to {r.departure}, {r.guests} guest{'s' if r.guests != 1 else ''}"
+    if r.status == "paid":
+        block = ("Nights closed in Hospitable." if r.blocked == "ok"
+                 else f"Couldn't close these nights in Hospitable ({r.blocked or 'not tried yet'}). Block them now so no one else books them.")
+        return f"Booked and paid on your website: {when}, {total}. {block}"
+    if r.status == "requested":
+        return f"Request to book on your website: {when}, {total} quoted. Card payments aren't set up, so nothing was charged. Reply to confirm."
+    if r.status == "expired":
+        return f"Started booking {when} ({total}) but didn't finish paying. The nights are free again."
+    return f"Booking {when} for {total}: waiting for payment."
+
+
+def _land(r: SiteRequest, text: str = "") -> None:
+    """Write or update the conversation in Guests, and suggest a reply when the guest wrote."""
+    convo = conversations.load(r.id)
+    msgs = convo["messages"] if convo else []
+    note = _note(r)
+    if note and not any(m.get("system") and m["body"] == note for m in msgs):
+        msgs.append({"id": f"{r.id}-n{len(msgs)}", "role": "guest", "system": True, "body": note, "at": utcnow().isoformat()})
+    if text:
+        msgs.append({"id": f"{r.id}-g{len(msgs)}-{secrets.token_hex(3)}", "role": "guest", "body": text, "at": utcnow().isoformat()})
+    summary = _summary(r)
+    from . import sync
+
+    async def go():
+        try:
+            draft_id = await sync._handle_conversation(summary, msgs)
+            if draft_id:
+                await sync.draft_for(draft_id)
+        except Exception:
+            log.exception("landing a website message")
+
+    try:
+        asyncio.get_running_loop().create_task(go())
+    except RuntimeError:
+        conversations.save(summary, msgs)
+
+
+def is_site(reservation_id: str) -> bool:
+    return reservation_id.startswith(PREFIX)
+
+
+def deliver(reservation_id: str, text: str) -> dict:
+    """Your reply to a website guest: saved to the conversation, shown on their private page."""
+    if not conversations.load(reservation_id):
+        raise HTTPException(404, "Conversation not found.")
+    return {"id": f"{reservation_id}-h{secrets.token_hex(4)}", "created_at": utcnow().isoformat()}
+
+
+# ---------- Stripe ----------
+
+STRIPE = "https://api.stripe.com/v1"
+
+
+async def _stripe(method: str, path: str, key: str, data: dict | None = None) -> dict:
+    async with httpx.AsyncClient(timeout=30) as c:
+        r = await c.request(method, STRIPE + path, data=data, auth=(key, ""))
+    body = r.json() if r.content else {}
+    if r.status_code >= 400:
+        raise HTTPException(502, "Payment couldn't start: " + ((body.get("error") or {}).get("message") or f"Stripe said {r.status_code}."))
+    return body
+
+
+async def _checkout(r: SiteRequest, key: str, base: str) -> str:
+    q = json.loads(r.breakdown)
+    data = {
+        "mode": "payment",
+        "success_url": f"{base}booked?t={r.token}",
+        "cancel_url": f"{base}booked?t={r.token}&back=1",
+        "client_reference_id": r.id,
+        "metadata[request]": r.id,
+        "expires_at": str(int(time.time()) + 31 * 60),
+        "line_items[0][quantity]": "1",
+        "line_items[0][price_data][currency]": "usd",
+        "line_items[0][price_data][unit_amount]": str(r.amount_cents),
+        "line_items[0][price_data][product_data][name]": f"{q['name']}, {q['nights']} night{'s' if q['nights'] != 1 else ''}",
+        "line_items[0][price_data][product_data][description]": f"{r.arrival} to {r.departure}. Nights, cleaning and {q['tax_percent']:g}% lodging and sales tax.",
+        "payment_intent_data[description]": f"{q['name']} {r.arrival} to {r.departure}, {r.first_name} {r.last_name}",
+        "payment_intent_data[metadata][request]": r.id,
+    }
+    s = await _stripe("POST", "/checkout/sessions", key, data)
+    r.stripe_session = s["id"]
+    return s["url"]
+
+
+async def _block(r: SiteRequest) -> str:
+    """Close the booked nights in Hospitable so Airbnb and Vrbo stop selling them."""
+    with Session(engine) as db:
+        token = get_setting(db, "hospitable_token")
+    if not token:
+        return "Hospitable isn't connected"
+    body = {"dates": [{"date": d, "available": False} for d in _nights(r.arrival, r.departure)]}
+    try:
+        async with Hospitable(token) as api:
+            await api._request("PUT", f"/properties/{HOMES[r.home]['id']}/calendar", json=body)
+    except HospitableError as e:
+        return str(e)[:200]
+    _cal.pop(r.home, None)
+    return "ok"
+
+
+_settle_lock = asyncio.Lock()
+
+
+async def settle(request_id: str) -> None:
+    """Look at one waiting payment: paid → confirm, close the nights, tell Savannah; expired → free the nights."""
+    async with _settle_lock:
+        with Session(engine) as db:
+            r = db.get(SiteRequest, request_id)
+            key = get_setting(db, "stripe_key")
+            if not r or r.status != "pending" or not r.stripe_session or not key:
+                return
+            session_id = r.stripe_session
+        try:
+            s = await _stripe("GET", f"/checkout/sessions/{session_id}", key)
+        except HTTPException:
+            return
+        with Session(engine) as db:
+            r = db.get(SiteRequest, request_id)
+            if s.get("payment_status") == "paid":
+                r.status = "paid"
+            elif s.get("status") == "expired":
+                r.status = "expired"
+            else:
+                return
+            r.updated_at = utcnow()
+            db.add(r)
+            db.commit()
+            db.refresh(r)
+        if r.status == "paid":
+            r.blocked = await _block(r)
+            with Session(engine) as db:
+                row = db.get(SiteRequest, request_id)
+                row.blocked = r.blocked
+                db.add(row)
+                db.commit()
+        _land(r)
+
+
+async def watcher() -> None:
+    """Every two minutes: settle payments a guest finished (or gave up on) after closing the tab."""
+    while True:
+        await asyncio.sleep(120)
+        try:
+            with Session(engine) as db:
+                ids = [x.id for x in db.exec(select(SiteRequest).where(SiteRequest.status == "pending")).all()]
+            for i in ids:
+                await settle(i)
+        except Exception:
+            log.exception("website payments")
+
+
+# ---------- what the website asks for ----------
+
+
+@router.get("/site/api/homes")
+def homes():
+    with Session(engine) as db:
+        s = settings(db)
+    return {"brand": s["brand"], "booking": "pay" if s["stripe"] else "request",
+            "homes": {k: {"name": h["name"], "sleeps": CAPACITY[k], "cleaning_cents": s["cleaning_cents"][k]} for k, h in HOMES.items()},
+            "tax_percent": s["tax_percent"]}
+
+
+@router.get("/site/api/calendar/{home}")
+async def calendar(home: str):
+    home = _home(home)
+    days = await _calendar(home)
+    with Session(engine) as db:
+        held = _held(db, home)
+    return {"home": home, "days": [{**d, "available": d["available"] and d["date"] not in held} for d in days]}
+
+
+class QuoteBody(BaseModel):
+    home: str
+    arrival: str
+    departure: str
+    guests: int = 1
+
+
+@router.post("/site/api/quote")
+async def quote(body: QuoteBody):
+    home = _home(body.home)
+    days = await _calendar(home)
+    with Session(engine) as db:
+        return _quote(days, _held(db, home), settings(db), home, body.arrival, body.departure, body.guests)
+
+
+class MessageBody(BaseModel):
+    first_name: str
+    last_name: str
+    phone: str
+    text: str
+    home: str = ""
+    arrival: str = ""
+    departure: str = ""
+    company: str = ""  # left empty by people; filled by robots
+
+
+@router.post("/site/api/message")
+async def message(body: MessageBody, request: Request):
+    _limit(request, "message", 5)
+    text = (body.text or "").strip()[:4000]
+    if body.company:
+        return {"ok": True, "link": ""}  # a robot: say nothing
+    if len(text) < 2:
+        raise HTTPException(422, "Write your message.")
+    r = SiteRequest(id=PREFIX + secrets.token_hex(8), token=secrets.token_urlsafe(18), kind="message",
+                    home=body.home if body.home in HOMES else "", first_name=_name(body.first_name, "first name"),
+                    last_name=_name(body.last_name, "last name"), phone=_phone(body.phone))
+    if body.arrival and body.departure:
+        r.arrival, r.departure = body.arrival[:10], body.departure[:10]
+    with Session(engine) as db:
+        db.add(r)
+        db.commit()
+        db.refresh(r)
+    _land(r, text)
+    return {"ok": True, "link": f"{_base_url(request)}conversation?t={r.token}"}
+
+
+class BookBody(QuoteBody):
+    first_name: str
+    last_name: str
+    phone: str
+    note: str = ""
+    company: str = ""
+
+
+@router.post("/site/api/book")
+async def book(body: BookBody, request: Request):
+    _limit(request, "book", 8)
+    if body.company:
+        raise HTTPException(422, "Something went wrong. Try again.")
+    home = _home(body.home)
+    first, last, phone = _name(body.first_name, "first name"), _name(body.last_name, "last name"), _phone(body.phone)
+    days = await _calendar(home, fresh=True)  # check Hospitable again right before taking money
+    with Session(engine) as db:
+        s = settings(db)
+        q = _quote(days, _held(db, home), s, home, body.arrival, body.departure, body.guests)
+        key = get_setting(db, "stripe_key")
+        r = SiteRequest(id=PREFIX + secrets.token_hex(8), token=secrets.token_urlsafe(18), kind="booking", home=home,
+                        arrival=q["arrival"], departure=q["departure"], guests=q["guests"], first_name=first,
+                        last_name=last, phone=phone, amount_cents=q["total_cents"], breakdown=json.dumps(q),
+                        status="pending" if key else "requested")
+        base = _base_url(request)
+        url = ""
+        if key:
+            url = await _checkout(r, key, base)
+        db.add(r)
+        db.commit()
+        db.refresh(r)
+    _land(r, (body.note or "").strip()[:2000])
+    return {"pay_url": url, "link": f"{base}conversation?t={r.token}", "status": r.status}
+
+
+def _by_token(db: Session, token: str) -> SiteRequest:
+    r = db.exec(select(SiteRequest).where(SiteRequest.token == token)).first() if token else None
+    if not r:
+        raise HTTPException(404, "We couldn't find that conversation.")
+    return r
+
+
+@router.get("/site/api/thread")
+async def thread(t: str):
+    with Session(engine) as db:
+        r = _by_token(db, t)
+        rid, pending = r.id, r.status == "pending"
+    if pending:
+        await settle(rid)
+    with Session(engine) as db:
+        r = _by_token(db, t)
+        convo = conversations.load(r.id) or {"messages": []}
+        q = json.loads(r.breakdown) if r.breakdown else None
+        return {
+            "first_name": r.first_name, "kind": r.kind, "status": r.status, "home": HOMES.get(r.home, {}).get("name", ""),
+            "arrival": r.arrival, "departure": r.departure, "guests": r.guests, "quote": q,
+            "messages": [{"from": "host" if m["role"] == "host" else "you", "body": m["body"], "at": m["at"]}
+                         for m in convo["messages"] if not m.get("system")],
+        }
+
+
+class ReplyBody(BaseModel):
+    text: str
+
+
+@router.post("/site/api/thread")
+async def guest_reply(t: str, body: ReplyBody, request: Request):
+    _limit(request, "reply", 10)
+    text = (body.text or "").strip()[:4000]
+    if not text:
+        raise HTTPException(422, "Write your message.")
+    with Session(engine) as db:
+        r = _by_token(db, t)
+    _land(r, text)
+    await asyncio.sleep(0.2)
+    return {"ok": True}
+
+
+# ---------- the pages ----------
+
+PAGES = {"": "index.html", "booked": "conversation.html", "conversation": "conversation.html"}
+
+
+@router.get("/site")
+def site_root():
+    return JSONResponse(status_code=308, content={}, headers={"Location": "/site/"})
+
+
+@router.get("/site/{path:path}")
+def site_files(path: str):
+    if path.startswith("api/"):
+        raise HTTPException(404, "Not found.")
+    page = PAGES.get(path.strip("/"))
+    if page:
+        return FileResponse(SITE_DIR / page, headers={"Cache-Control": "no-cache"})
+    target = (SITE_DIR / path).resolve()
+    if target.is_file() and SITE_DIR.resolve() in target.parents and not any(part.startswith(".") for part in target.relative_to(SITE_DIR.resolve()).parts):
+        cache = "public, max-age=604800" if "/photos/" in f"/{path}" else "no-cache"
+        return FileResponse(target, headers={"Cache-Control": cache})
+    return FileResponse(SITE_DIR / "index.html", status_code=404, headers={"Cache-Control": "no-cache"})
+
+
+async def only_the_website(request: Request, call_next):
+    """On the website's own address, every path is the website's; the rest of Savannah stays private."""
+    host = (request.headers.get("x-forwarded-host") or request.headers.get("host") or "").split(":")[0].lower()
+    wanted = site_host()
+    if wanted and host == wanted and not request.url.path.startswith("/site/"):
+        request.scope["path"] = "/site" + (request.url.path if request.url.path != "/" else "/")
+        request.scope["raw_path"] = request.scope["path"].encode()
+    return await call_next(request)
+
+
+# ---------- Settings → Website (signed in) ----------
+
+
+@router.get("/api/site")
+def site_settings(db: Session = Depends(require_login)):
+    s = settings(db)
+    recent = db.exec(select(SiteRequest).order_by(SiteRequest.created_at.desc()).limit(8)).all()
+    return {**s, "homes": {k: h["name"] for k, h in HOMES.items()},
+            "recent": [{"id": r.id, "kind": r.kind, "status": r.status, "name": f"{r.first_name} {r.last_name}",
+                        "home": HOMES.get(r.home, {}).get("name", ""), "arrival": r.arrival, "departure": r.departure,
+                        "amount_cents": r.amount_cents, "blocked": r.blocked, "at": r.created_at.isoformat()} for r in recent]}
+
+
+class SiteSettingsBody(BaseModel):
+    host: str | None = None
+    brand: str | None = None
+    tax_percent: float | None = None
+    cleaning_cents: dict[str, int] | None = None
+    stripe_key: str | None = None
+
+
+@router.post("/api/site")
+def save_site_settings(body: SiteSettingsBody, db: Session = Depends(require_login)):
+    try:
+        s = json.loads(get_setting(db, "site_settings") or "{}")
+    except ValueError:
+        s = {}
+    if body.host is not None:
+        host = body.host.strip().lower().removeprefix("https://").removeprefix("http://").split("/")[0]
+        if host and (" " in host or "." not in host):
+            raise HTTPException(422, "Type just the address, like stay.example.com")
+        if host and host == (get_setting(db, "hook_host") or ""):
+            raise HTTPException(422, "Use a different address from the one Hospitable alerts use.")
+        s["host"] = host
+    if body.brand is not None:
+        s["brand"] = body.brand.strip()[:40]
+    if body.tax_percent is not None:
+        if not 0 <= body.tax_percent <= 30:
+            raise HTTPException(422, "Tax should be between 0 and 30%.")
+        s["tax_percent"], s["tax_confirmed"] = round(body.tax_percent, 3), True
+    if body.cleaning_cents is not None:
+        s["cleaning_cents"] = {k: max(0, int(v)) for k, v in body.cleaning_cents.items() if k in HOMES}
+    if body.stripe_key is not None:
+        key = body.stripe_key.strip()
+        if key and not re.fullmatch(r"(sk|rk)_(live|test)_[A-Za-z0-9]+", key):
+            raise HTTPException(422, "That doesn't look like a Stripe secret key (it starts with sk_live_ or sk_test_).")
+        if key:
+            set_setting(db, "stripe_key", key)
+        else:
+            from .db import delete_setting
+            delete_setting(db, "stripe_key")
+    set_setting(db, "site_settings", json.dumps(s))
+    _host_cache["at"] = 0
+    return site_settings(db)

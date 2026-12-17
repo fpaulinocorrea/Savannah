@@ -1,8 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { NavLink, Route, Routes } from 'react-router-dom'
 import QRCode from 'qrcode'
-import { Check, Copy, FolderOpen, KeyRound, LogOut, Smartphone, Zap } from 'lucide-react'
-import { api, ApiError, timeAgo, type HooksInfo, type SystemInfo } from '../api'
+import { Check, Copy, FolderOpen, Globe, KeyRound, LogOut, Smartphone, Zap } from 'lucide-react'
+import { api, ApiError, timeAgo, type HooksInfo, type SiteInfo, type SystemInfo } from '../api'
 import Connections from '../components/Connections'
 import Properties from './Properties'
 import PropertyHome from './PropertyHome'
@@ -83,7 +83,7 @@ export default function Settings({ onSignOut }: { onSignOut: () => void }) {
           </div>
           <Routes>
             <Route index element={general} />
-            <Route path="connections" element={<><Connections /><InstantAlerts /></>} />
+            <Route path="connections" element={<><Connections /><InstantAlerts /><WebsiteSettings /></>} />
             <Route path="properties" element={<Properties />} />
           </Routes>
         </div>
@@ -206,6 +206,105 @@ function InstantAlerts() {
           </li>
         )}
       </ol>
+    </section>
+  )
+}
+
+const dollars = (c: number) => (c / 100).toFixed(2).replace(/\.00$/, '')
+
+/** The guest website: its address, Stripe, fees and tax. Questions and bookings land in Guests. */
+function WebsiteSettings() {
+  const [info, setInfo] = useState<SiteInfo | null>(null)
+  const [host, setHost] = useState('')
+  const [brand, setBrand] = useState('')
+  const [tax, setTax] = useState('')
+  const [fees, setFees] = useState<Record<string, string>>({})
+  const [stripeKey, setStripeKey] = useState('')
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  const fill = (x: SiteInfo) => {
+    setInfo(x); setHost(x.host); setBrand(x.brand); setTax(String(x.tax_percent))
+    setFees(Object.fromEntries(Object.entries(x.cleaning_cents).map(([k, v]) => [k, dollars(v)])))
+  }
+  useEffect(() => { api.site().then(fill).catch(() => {}) }, [])
+
+  async function save(e: FormEvent) {
+    e.preventDefault()
+    setBusy(true); setMsg(null)
+    try {
+      const body: Parameters<typeof api.saveSite>[0] = {
+        host, brand, tax_percent: Number(tax),
+        cleaning_cents: Object.fromEntries(Object.entries(fees).map(([k, v]) => [k, Math.round(Number(v) * 100)])),
+      }
+      if (stripeKey.trim()) body.stripe_key = stripeKey.trim()
+      fill(await api.saveSite(body))
+      setStripeKey('')
+      setMsg({ ok: true, text: 'Saved.' })
+    } catch (err) {
+      setMsg({ ok: false, text: (err as ApiError).message })
+    }
+    setBusy(false)
+  }
+
+  async function removeStripe() {
+    setBusy(true)
+    try { fill(await api.saveSite({ stripe_key: '' })) } catch { /* the panel shows the real state */ }
+    setBusy(false)
+  }
+
+  if (!info) return null
+  const local = `${location.protocol}//${location.host}/site/`
+  return (
+    <section className="panel">
+      <h2><Globe size={20} aria-hidden="true" /> Website</h2>
+      <p>Your booking site. Questions and bookings from it arrive in Guests, marked Website. Your replies show on the guest's private page, and Text opens a text to their phone.</p>
+      <p className="small"><a href={local} target="_blank" rel="noreferrer">Open the website</a>{info.host && <>, live at <a href={`https://${info.host}/`} target="_blank" rel="noreferrer">{info.host}</a></>}</p>
+      <form className="site-form" onSubmit={save} noValidate>
+        <label className="field">
+          <span>Public address</span>
+          <input value={host} onChange={(e) => setHost(e.target.value)} placeholder="stay.yourdomain.com" />
+          <span className="muted small">Add it to your Cloudflare tunnel pointing at localhost:8800, with no path. On that address only the website can be reached.</span>
+        </label>
+        <label className="field">
+          <span>Name on the site</span>
+          <input value={brand} onChange={(e) => setBrand(e.target.value)} />
+        </label>
+        {Object.entries(info.homes).map(([k, name]) => (
+          <label className="field" key={k}>
+            <span>Cleaning fee, {name} ($)</span>
+            <input inputMode="decimal" value={fees[k] ?? ''} onChange={(e) => setFees({ ...fees, [k]: e.target.value })} />
+          </label>
+        ))}
+        <label className="field">
+          <span>Lodging and sales tax (%)</span>
+          <input inputMode="decimal" value={tax} onChange={(e) => setTax(e.target.value)} />
+          {!info.tax_confirmed && <span className="muted small">Starts at what Airbnb collected on your recent stays. Check it with your accountant, then save.</span>}
+        </label>
+        <label className="field">
+          <span>Stripe secret key {info.stripe && <span className="chip chip-good">{info.stripe_test ? 'Test key saved' : 'Live key saved'}</span>}</span>
+          <input type="password" autoComplete="off" value={stripeKey} onChange={(e) => setStripeKey(e.target.value)} placeholder={info.stripe ? 'Saved. Paste a new one to replace it.' : 'sk_live_...'} />
+          <span className="muted small">{info.stripe ? 'Guests pay by card when they book.' : 'Without it, guests send a booking request and nothing is charged.'}</span>
+        </label>
+        {msg && <p className={msg.ok ? 'success' : 'error'} role="status">{msg.text}</p>}
+        <div className="row-actions">
+          <button className="btn" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
+          {info.stripe && <button type="button" className="btn" disabled={busy} onClick={removeStripe}>Remove Stripe key</button>}
+        </div>
+      </form>
+      {info.recent.length > 0 && (
+        <ul className="site-recent">
+          {info.recent.map((r) => (
+            <li key={r.id}>
+              <strong>{r.name}</strong>{' '}
+              <span className="muted small">
+                {r.kind === 'booking' ? `${r.home}, ${r.arrival} to ${r.departure}, $${dollars(r.amount_cents)}, ${r.status}` : 'question'}
+                {r.status === 'paid' && r.blocked !== 'ok' ? `. Nights not closed in Hospitable: ${r.blocked}` : ''}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
     </section>
   )
 }

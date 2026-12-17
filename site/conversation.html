@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Your stay with Felipe</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Wix+Madefor+Display:wght@400;500;600&family=Wix+Madefor+Text:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="site.css">
+<link rel="stylesheet" href="conversation.css">
+<script>document.documentElement.classList.add('js');</script>
+</head>
+<body class="talk">
+<header class="talk__top container">
+  <a class="nav__mark" href="./" data-brand>South Pearl</a>
+</header>
+<main class="container talk__grid">
+  <section class="talk__stay" aria-labelledby="stay-title">
+    <h1 id="stay-title" class="talk__title" data-title>Your conversation with Felipe</h1>
+    <p class="lead talk__lead" data-lead>Loading</p>
+    <dl class="talk__facts" data-facts hidden></dl>
+  </section>
+  <section class="talk__chat glass" aria-label="Messages">
+    <ol class="talk__msgs" data-msgs aria-live="polite"></ol>
+    <form class="talk__reply" data-reply novalidate>
+      <label for="r-text" class="visually-hidden">Write to Felipe</label>
+      <textarea id="r-text" name="text" rows="2" placeholder="Write to Felipe" required></textarea>
+      <button class="btn" type="submit">Send</button>
+      <p class="form__help" aria-live="polite" data-help></p>
+    </form>
+  </section>
+</main>
+<script src="conversation.js" defer></script>
+</body>
+</html>

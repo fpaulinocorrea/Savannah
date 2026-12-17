@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>South Pearl, two homes near downtown Denver</title>
+<meta name="description" content="The Craftsman House and The Cottage, two homes on South Pearl Street in Englewood. Book direct with Felipe, the owner.">
+<meta name="theme-color" content="#16171f">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Wix+Madefor+Display:wght@400;500;600&family=Wix+Madefor+Text:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="preload" as="image" href="photos/red-rocks-1400.jpg" imagesrcset="photos/red-rocks-800.jpg 800w, photos/red-rocks-1400.jpg 1400w, photos/red-rocks-2400.jpg 2400w" imagesizes="100vw">
+<link rel="stylesheet" href="site.css">
+<script>document.documentElement.classList.add('js');</script>
+</head>
+<body>
+<a class="skip" href="#plan">Skip to dates</a>
+
+<header class="nav" data-nav>
+  <nav class="nav__pill" aria-label="Main">
+    <a class="nav__mark" href="#top" data-brand>South Pearl</a>
+    <ul class="nav__links">
+      <li><a href="#craftsman">The Craftsman House</a></li>
+      <li><a href="#cottage">The Cottage</a></li>
+      <li><a href="#ask">Ask Felipe</a></li>
+    </ul>
+    <a class="btn btn--small" href="#plan" data-to-plan>Book</a>
+  </nav>
+</header>
+
+<main id="top">
+  <section class="hero" aria-labelledby="hero-title">
+    <figure class="hero__photo" data-slot="hero" data-alt="Red Rocks Amphitheatre at sunset, west of Denver">
+      <img src="photos/red-rocks-1400.jpg" srcset="photos/red-rocks-800.jpg 800w, photos/red-rocks-1400.jpg 1400w, photos/red-rocks-2400.jpg 2400w" sizes="100vw" width="3840" height="2304" alt="Red Rocks Amphitheatre at sunset, west of Denver" fetchpriority="high">
+    </figure>
+    <div class="hero__scrim" aria-hidden="true"></div>
+    <div class="container hero__inner">
+      <div class="hero__text">
+        <h1 id="hero-title">Two homes, ten minutes from downtown Denver.</h1>
+        <p class="lead">A craftsman house and a cottage, booked direct with Felipe.</p>
+      </div>
+
+      <form class="plan glass" id="plan" aria-labelledby="plan-title" data-plan>
+        <div class="plan__head">
+          <h2 id="plan-title" class="plan__title">Pick your nights</h2>
+          <span class="plan__live" role="status" data-live>Loading the calendar</span>
+        </div>
+
+        <fieldset class="homes">
+          <legend class="visually-hidden">Which home</legend>
+          <input type="radio" name="home" id="h-craftsman" value="craftsman" checked>
+          <label for="h-craftsman" class="home-row">
+            <span class="home-row__mark" aria-hidden="true">C</span>
+            <span class="home-row__name">The Craftsman House<span class="home-row__meta">4 bedrooms, sleeps 6</span></span>
+            <span class="home-row__state" data-state="craftsman"></span>
+            <span class="home-row__price num" data-from="craftsman"></span>
+          </label>
+          <input type="radio" name="home" id="h-cottage" value="cottage">
+          <label for="h-cottage" class="home-row">
+            <span class="home-row__mark" aria-hidden="true">C</span>
+            <span class="home-row__name">The Cottage<span class="home-row__meta">1 bedroom, sleeps 2</span></span>
+            <span class="home-row__state" data-state="cottage"></span>
+            <span class="home-row__price num" data-from="cottage"></span>
+          </label>
+        </fieldset>
+
+        <div class="nights">
+          <p class="nights__hint" id="nights-hint" aria-live="polite">Tap the night you arrive, then the morning you leave.</p>
+          <div class="nights__strip" data-strip tabindex="0" role="group" aria-label="Nights, with the price of each" aria-describedby="nights-hint">
+            <noscript><p class="nights__noscript">The calendar needs JavaScript. Send Felipe a message below and he will book you in.</p></noscript>
+          </div>
+        </div>
+
+        <div class="plan__foot" data-foot>
+          <p class="plan__sum" data-sum>No dates yet.</p>
+          <button class="btn" type="submit" data-open-book disabled>Book these nights</button>
+        </div>
+      </form>
+    </div>
+  </section>
+
+  <section class="tour" id="craftsman" aria-labelledby="craftsman-title">
+    <div class="container tour__grid">
+      <div class="tour__copy">
+        <h2 id="craftsman-title">The Craftsman House</h2>
+        <p class="lead tour__lead">Room for six, a fenced yard, and a porch swing facing the mountains.</p>
+        <div class="tour__list" role="tablist" aria-label="Rooms in the Craftsman House" data-tour>
+          <button role="tab" id="ct1" aria-controls="cp1" aria-selected="true">The living room<span class="tour__line">A 65 inch 4K TV, lamps low, rugs deep.</span></button>
+          <button role="tab" id="ct2" aria-controls="cp2" aria-selected="false" tabindex="-1">Dinner for six<span class="tour__line">A full kitchen and a table that seats everyone.</span></button>
+          <button role="tab" id="ct3" aria-controls="cp3" aria-selected="false" tabindex="-1">The porch swing<span class="tour__line">West facing, for the last of the light.</span></button>
+          <button role="tab" id="ct4" aria-controls="cp4" aria-selected="false" tabindex="-1">Four bedrooms<span class="tour__line">A king, two queens and a double. Two full baths.</span></button>
+        </div>
+      </div>
+      <div class="tour__pane" data-pane>
+        <figure role="tabpanel" id="cp1" aria-labelledby="ct1" class="tour__img is-on" data-slot="craftsman-living" data-alt="The living room">
+          <img src="photos/craftsman-living-1440.jpg" srcset="photos/craftsman-living-800.jpg 800w, photos/craftsman-living-1440.jpg 1440w" sizes="(min-width: 60rem) 55vw, 100vw" width="1280" height="960" alt="The Craftsman House living room, a red autumn painting on the TV, warm lamps and a deep rug" loading="lazy">
+        </figure>
+        <figure role="tabpanel" id="cp2" aria-labelledby="ct2" class="tour__img" data-slot="craftsman-dining" data-alt="The dining table">
+          <img src="photos/craftsman-dining-1440.jpg" srcset="photos/craftsman-dining-800.jpg 800w, photos/craftsman-dining-1440.jpg 1440w" sizes="(min-width: 60rem) 55vw, 100vw" width="1440" height="960" alt="The dining table set for six under a ceiling fan, a navy wall behind" loading="lazy">
+        </figure>
+        <figure role="tabpanel" id="cp3" aria-labelledby="ct3" class="tour__img" data-slot="craftsman-porch" data-alt="The porch swing">
+          <img src="photos/craftsman-porch-1440.jpg" srcset="photos/craftsman-porch-800.jpg 800w, photos/craftsman-porch-1440.jpg 1440w" sizes="(min-width: 60rem) 55vw, 100vw" width="1280" height="960" alt="The front porch swing with yellow cushions, looking out over the street" loading="lazy">
+        </figure>
+        <figure role="tabpanel" id="cp4" aria-labelledby="ct4" class="tour__img" data-slot="craftsman-bedroom" data-alt="A bedroom">
+          <img src="photos/craftsman-bedroom-1440.jpg" srcset="photos/craftsman-bedroom-800.jpg 800w, photos/craftsman-bedroom-1440.jpg 1440w" sizes="(min-width: 60rem) 55vw, 100vw" width="1280" height="960" alt="A bedroom with a queen bed, rust and cream bedding and a ceiling fan" loading="lazy">
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <section class="near" aria-labelledby="near-title">
+    <div class="container near__grid">
+      <h2 id="near-title">On South Pearl Street, in Englewood.</h2>
+      <ol class="near__list">
+        <li><span class="near__what">Swedish Medical Center and Craig Hospital</span><span class="near__how">A short walk</span></li>
+        <li><span class="near__what">Restaurants, coffee and groceries</span><span class="near__how">Close by</span></li>
+        <li><span class="near__what">Downtown Denver</span><span class="near__how num">10 to 15 minutes by car</span></li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="tour tour--flip" id="cottage" aria-labelledby="cottage-title">
+    <div class="container tour__grid">
+      <div class="tour__copy">
+        <h2 id="cottage-title">The Cottage</h2>
+        <p class="lead tour__lead">Standalone, no shared walls, with its own garage.</p>
+        <div class="tour__list" role="tablist" aria-label="Rooms in the Cottage" data-tour>
+          <button role="tab" id="ot1" aria-controls="op1" aria-selected="true">The patio<span class="tour__line">A private yard with a fire pit, fenced all round.</span></button>
+          <button role="tab" id="ot2" aria-controls="op2" aria-selected="false" tabindex="-1">The living room<span class="tour__line">A 65 inch TV and a sleeper sofa.</span></button>
+          <button role="tab" id="ot3" aria-controls="op3" aria-selected="false" tabindex="-1">The bedroom<span class="tour__line">A queen bed and its own 55 inch TV.</span></button>
+          <button role="tab" id="ot4" aria-controls="op4" aria-selected="false" tabindex="-1">The desk<span class="tour__line">Fast wifi, ethernet and a second monitor.</span></button>
+        </div>
+      </div>
+      <div class="tour__pane" data-pane>
+        <figure role="tabpanel" id="op1" aria-labelledby="ot1" class="tour__img is-on" data-slot="cottage-patio" data-alt="The patio">
+          <img src="photos/cottage-patio-1440.jpg" srcset="photos/cottage-patio-800.jpg 800w, photos/cottage-patio-1440.jpg 1440w" sizes="(min-width: 60rem) 55vw, 100vw" width="1440" height="960" alt="The Cottage's flagstone patio and wood fence in late autumn light" loading="lazy">
+        </figure>
+        <figure role="tabpanel" id="op2" aria-labelledby="ot2" class="tour__img" data-slot="cottage-living" data-alt="The living room">
+          <img src="photos/cottage-living-1440.jpg" srcset="photos/cottage-living-800.jpg 800w, photos/cottage-living-1440.jpg 1440w" sizes="(min-width: 60rem) 55vw, 100vw" width="1440" height="960" alt="The Cottage living room with a cream sofa, a low wood table and a wall TV" loading="lazy">
+        </figure>
+        <figure role="tabpanel" id="op3" aria-labelledby="ot3" class="tour__img" data-slot="cottage-bedroom" data-alt="The bedroom">
+          <img src="photos/cottage-bedroom-1440.jpg" srcset="photos/cottage-bedroom-800.jpg 800w, photos/cottage-bedroom-1440.jpg 1440w" sizes="(min-width: 60rem) 55vw, 100vw" width="1440" height="960" alt="The Cottage bedroom, a queen bed with a navy throw and red curtains" loading="lazy">
+        </figure>
+        <figure role="tabpanel" id="op4" aria-labelledby="ot4" class="tour__img" data-slot="cottage-desk" data-alt="The desk">
+          <img src="photos/cottage-desk-1440.jpg" srcset="photos/cottage-desk-800.jpg 800w, photos/cottage-desk-1440.jpg 1440w" sizes="(min-width: 60rem) 55vw, 100vw" width="1280" height="960" alt="A wood desk with a monitor and office chair by the window" loading="lazy">
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <section class="terms" aria-labelledby="terms-title">
+    <div class="container terms__grid">
+      <h2 id="terms-title">Booking direct, plainly.</h2>
+      <dl class="terms__list">
+        <div><dt>You pay</dt><dd>The nightly rate, cleaning and local tax. No booking fee.</dd></div>
+        <div><dt>Arrive and leave</dt><dd class="num">Check-in from 3 pm, check-out by 11 am.</dd></div>
+        <div><dt>House rules</dt><dd>No pets, no smoking, no parties.</dd></div>
+        <div><dt>Parking</dt><dd>A driveway at the Craftsman House, a private garage at the Cottage.</dd></div>
+        <div><dt>Cancelling</dt><dd><span class="fill" data-fill="cancellation policy">Cancellation terms to come</span></dd></div>
+      </dl>
+    </div>
+  </section>
+
+  <section class="ask" id="ask" aria-labelledby="ask-title">
+    <div class="container ask__grid">
+      <div class="ask__copy">
+        <h2 id="ask-title">Ask Felipe anything.</h2>
+        <p class="lead">Dates, a longer stay, a crib. He reads every message himself.</p>
+      </div>
+      <div class="well">
+        <form class="card form" data-ask novalidate>
+          <div class="form__pair">
+            <div class="field"><label for="a-first">First name</label><input id="a-first" name="first_name" autocomplete="given-name" required></div>
+            <div class="field"><label for="a-last">Last name</label><input id="a-last" name="last_name" autocomplete="family-name" required></div>
+          </div>
+          <div class="field"><label for="a-phone">Phone</label><input id="a-phone" name="phone" type="tel" autocomplete="tel" inputmode="tel" required></div>
+          <div class="field"><label for="a-text">Your message</label><textarea id="a-text" name="text" rows="4" required></textarea></div>
+          <div class="trap" aria-hidden="true"><label for="a-co">Company</label><input id="a-co" name="company" tabindex="-1" autocomplete="off"></div>
+          <div class="form__end">
+            <button class="btn" type="submit">Send to Felipe</button>
+            <p class="form__help" aria-live="polite" data-help></p>
+          </div>
+        </form>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="foot">
+  <div class="container">
+    <p class="foot__mark" data-brand>South Pearl</p>
+    <div class="foot__row">
+      <p class="foot__where">South Pearl Street, Englewood, Colorado</p>
+      <ul class="foot__links">
+        <li><a href="#craftsman">The Craftsman House</a></li>
+        <li><a href="#cottage">The Cottage</a></li>
+        <li><a href="#ask">Ask Felipe</a></li>
+        <li><a href="#plan" data-to-plan>Book your nights</a></li>
+      </ul>
+    </div>
+    <p class="foot__small">Photographs from the homes' own listings. Payments by Stripe.</p>
+  </div>
+</footer>
+
+<div class="dock" data-dock hidden>
+  <p class="dock__sum" data-dock-sum>Pick your nights</p>
+  <button class="btn" type="button" data-dock-go>Book</button>
+</div>
+
+<dialog class="book" data-book aria-labelledby="book-title">
+  <form method="dialog" class="book__close"><button class="icon-btn" aria-label="Close"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></form>
+  <div class="book__grid">
+    <div class="book__stay">
+      <h2 id="book-title" class="book__title" data-b-home>Your stay</h2>
+      <p class="book__dates" data-b-dates></p>
+      <div class="field field--inline">
+        <label for="b-guests">Guests</label>
+        <select id="b-guests" name="guests" data-b-guests></select>
+      </div>
+      <table class="bill num" data-bill aria-live="polite"><tbody></tbody></table>
+    </div>
+    <form class="book__form form" data-b-form novalidate>
+      <div class="form__pair">
+        <div class="field"><label for="b-first">First name</label><input id="b-first" name="first_name" autocomplete="given-name" required></div>
+        <div class="field"><label for="b-last">Last name</label><input id="b-last" name="last_name" autocomplete="family-name" required></div>
+      </div>
+      <div class="field"><label for="b-phone">Phone</label><input id="b-phone" name="phone" type="tel" autocomplete="tel" inputmode="tel" required></div>
+      <div class="field"><label for="b-note">A note for Felipe <span class="opt">(optional)</span></label><textarea id="b-note" name="note" rows="2"></textarea></div>
+      <div class="trap" aria-hidden="true"><label for="b-co">Company</label><input id="b-co" name="company" tabindex="-1" autocomplete="off"></div>
+      <button class="btn btn--wide" type="submit" data-b-pay disabled>Continue to payment</button>
+      <p class="form__help" aria-live="polite" data-b-help></p>
+      <p class="book__fine" data-b-fine>You pay on Stripe’s secure page. Your card never touches this site.</p>
+    </form>
+  </div>
+</dialog>
+
+<script>window.hallmarkSlots = (m) => { for (const [k, v] of Object.entries(m)) { const s = document.querySelector(`[data-slot="${k}"]`); if (!s) continue; const im = new Image(); im.src = typeof v === 'string' ? v : v.src; im.alt = (typeof v === 'object' && v.alt) || s.dataset.alt || ''; s.querySelectorAll(':scope > img').forEach((o) => o.remove()); s.prepend(im); } };
+document.querySelectorAll('[data-slot] img').forEach((i) => { if (i.complete && !i.naturalWidth) i.remove(); else i.addEventListener('error', () => i.remove(), { once: true }); });</script>
+<script src="site.js" defer></script>
+</body>
+</html>

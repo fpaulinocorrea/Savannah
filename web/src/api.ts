@@ -65,7 +65,7 @@ export type UpcomingMsg = {
 }
 export type ConvoAction = 'archive' | 'unarchive' | 'replied' | 'unreplied'
 export type Conversation = {
-  reservation: { id: string; guest_name: string; property_name: string; platform: string; arrival: string; departure: string; status: string; kind?: 'stay' | 'inquiry'; photo?: string }
+  reservation: { id: string; guest_name: string; property_name: string; platform: string; arrival: string; departure: string; status: string; kind?: 'stay' | 'inquiry'; photo?: string; phone?: string }
   messages: Message[]
   draft: Draft | null
   needs_reply: boolean
@@ -256,6 +256,18 @@ export class ApiError extends Error {
   }
 }
 
+export interface SiteInfo {
+  host: string
+  brand: string
+  tax_percent: number
+  tax_confirmed: boolean
+  cleaning_cents: Record<string, number>
+  stripe: boolean
+  stripe_test: boolean
+  homes: Record<string, string>
+  recent: { id: string; kind: string; status: string; name: string; home: string; arrival: string; departure: string; amount_cents: number; blocked: string; at: string }[]
+}
+
 export async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   let res: Response
   try {
@@ -322,6 +334,8 @@ export const api = {
 
   connections: () => request<Connections>('GET', '/connections'),
   hooks: () => request<HooksInfo>('GET', '/hooks'),
+  site: () => request<SiteInfo>('GET', '/site'),
+  saveSite: (body: Partial<{ host: string; brand: string; tax_percent: number; cleaning_cents: Record<string, number>; stripe_key: string }>) => request<SiteInfo>('POST', '/site', body),
   setHookHost: (host: string) => request<HooksInfo>('POST', '/hooks', { host }),
   testHooks: () => request<{ ok: boolean; message: string }>('POST', '/hooks/test'),
   saveKey: (name: 'hospitable' | 'claude', key: string) => request<TestResult>('POST', `/connections/${name}`, { key }),
@@ -504,6 +518,7 @@ export function platformName(p: string) {
   if (k.includes('airbnb')) return 'Airbnb'
   if (k.includes('homeaway') || k.includes('vrbo')) return 'Vrbo'
   if (k.includes('booking')) return 'Booking.com'
+  if (k.includes('website')) return 'Website'
   if (k.includes('direct') || k.includes('manual')) return 'Direct'
   return p || 'Booking'
 }

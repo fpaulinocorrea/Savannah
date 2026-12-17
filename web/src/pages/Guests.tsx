@@ -525,6 +525,7 @@ function ConversationView({ id, claudeReady, onChanged, listActs }: { id: string
         <div className="draft-who">
           <strong className="ibx-name">{r.guest_name}{c.early_ok && <span className="ibx-early"><Lightbulb size={13} aria-hidden="true" /> Early check-in possible</span>}</strong>
           <span className="muted small">{r.kind === 'inquiry' && <span className="tag-ask">Asking, not booked yet</span>}{r.property_name}{r.arrival ? `, ${stayDates(r.arrival, r.departure)}` : ''}</span>
+          {r.phone && <span className="small convo-phone"><a href={`tel:${r.phone}`}>{r.phone}</a> <a className="btn btn-small" href={`sms:${r.phone}`}><MessageCircle size={14} aria-hidden="true" /> Text</a></span>}
         </div>
         <ChannelTag platform={r.platform} />
       </header>
@@ -568,6 +569,7 @@ function ConversationView({ id, claudeReady, onChanged, listActs }: { id: string
 
 /** "Send on Airbnb" when we know the site, so it's clear where the message goes. */
 function sendLabel(platform: string) {
+  if (platform === 'website') return 'Send to their page'
   const ch = channelOf(platform)
   return ch === 'airbnb' || ch === 'vrbo' ? `Send on ${platformName(platform)}` : 'Send'
 }

@@ -1753,3 +1753,9 @@ a.app-card:hover { border-color: var(--line-strong); }
 .flow-sa { display: inline-flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 @media print { .view-switch, .flow-detail, .flow-sa { display: none !important; } .flow-panel { break-inside: avoid; } }
 .flow .fl-lead { stroke: var(--line-strong); stroke-width: 1; }
+
+/* Settings → Website */
+.site-form { display: grid; gap: 14px; max-width: 520px; margin-top: 12px; }
+.site-recent { margin: 16px 0 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+.row-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.convo-phone { display: flex; align-items: center; gap: 8px; margin-top: 2px; }

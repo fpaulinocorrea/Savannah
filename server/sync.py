@@ -218,8 +218,8 @@ async def refresh_one(reservation_id: str) -> int | None:
     with Session(engine) as db:
         token, _, _ = keys(db)
     convo = conversations.load(reservation_id)
-    if not token or not convo:
-        return None
+    if not token or not convo or convo["reservation"].get("platform") == "website":
+        return None  # website conversations live only in Savannah
     if convo["reservation"].get("kind") == "inquiry" and convo["reservation"]["id"] not in _inquiry_messages:
         return None  # nothing newer to fetch for an inquiry outside a full check
     async with Hospitable(token) as api:
