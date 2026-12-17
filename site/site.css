@@ -373,6 +373,18 @@ body:has(.dock:not(.is-away):not([hidden])) .foot { padding-bottom: calc(var(--s
 /* phones: room under the nav for the stacked listings ribbon */
 @media (max-width: 40rem) { .hero__photo, .hero__scrim { min-height: calc(var(--nav-h) + var(--space-4xl) * 2); } }
 
+/* ---------- portrait tablets: the hero stacks as on phones ----------
+ * Upright screens wider than a phone left a tall empty photo above a squeezed
+ * planner, so the photo becomes a band and the headline and planner run full width below it. */
+@media (min-width: 60.01rem) and (max-width: 89.99rem) and (orientation: portrait) {
+  .hero { min-height: 0; padding-top: 0; display: block; }
+  .hero__photo { position: relative; inset: auto; height: min(46svh, 62vw); min-height: 280px; }
+  .hero__scrim { bottom: auto; height: calc(min(46svh, 62vw) + 2px); background: linear-gradient(to bottom, color-mix(in oklab, var(--color-shade) 30%, transparent), transparent 30%, transparent 55%, var(--color-paper) 100%); }
+  .hero__inner { grid-template-columns: minmax(0, 1fr); gap: var(--space-xl); margin-top: calc(-1 * var(--space-3xl)); }
+  .hero h1 { max-width: 18ch; }
+  .hero .lead { max-width: 44ch; }
+}
+
 /* ---------- wide screens: scale the whole page up ----------
  * At 100% a 1920px screen left the page small in a wide field. Scaling it so the
  * layout always sees about 1280px wide matches how it reads at 150% browser zoom. */
