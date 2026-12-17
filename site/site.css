@@ -59,7 +59,7 @@
 @media (max-width: 52rem) { .nav__links { display: none; } .nav__pill { gap: var(--space-md); } }
 
 /* ---------- hero: Ledge over the hour ---------- */
-.hero { position: relative; isolation: isolate; min-height: 100svh; display: flex; align-items: flex-end; padding-block: calc(var(--nav-h) + var(--space-3xl)) var(--space-2xl); }
+.hero { position: relative; isolation: isolate; min-height: calc(100 * var(--svh)); display: flex; align-items: flex-end; padding-block: calc(var(--nav-h) + var(--space-3xl)) var(--space-2xl); }
 .hero__photo { position: absolute; inset: 0; z-index: -2; margin: 0; background: var(--color-paper); }
 .hero__photo > img { object-position: 50% 62%; animation: drift 48s var(--ease-in-out) infinite alternate; transform-origin: 60% 50%; }
 @keyframes drift { from { transform: scale(1.04) translateX(0); } to { transform: scale(1.1) translateX(-2%); } }
@@ -87,7 +87,7 @@
 
 .hero__inner { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: var(--space-3xl); align-items: end; }
 .hero__text { display: grid; gap: var(--space-lg); padding-bottom: var(--space-md); }
-.hero h1 { max-width: 13ch; font-size: clamp(2.5rem, 4.2vw + 0.5rem, 4.5rem); line-height: 1.03; text-shadow: 0 2px 24px color-mix(in oklab, var(--color-shade) 55%, transparent); }
+.hero h1 { max-width: 13ch; font-size: clamp(2.5rem, 4.2 * var(--vw) + 0.5rem, 4.5rem); line-height: 1.03; text-shadow: 0 2px 24px color-mix(in oklab, var(--color-shade) 55%, transparent); }
 .hero .lead { color: var(--color-ink); max-width: 34ch; text-shadow: 0 1px 12px color-mix(in oklab, var(--color-shade) 70%, transparent); }
 @media (prefers-reduced-motion: reduce) { .hero__photo > img { animation: none; transform: scale(1.04); } }
 
@@ -279,7 +279,7 @@ html:not(.js) .tour__img:not(.is-on) { display: none; }
 .reviews__list p { color: var(--color-muted); }
 
 /* ---------- gallery ---------- */
-.gallery { width: min(1200px, calc(100% - 2 * var(--space-md))); max-height: calc(100dvh - 2 * var(--space-md)); padding: 0; border: 0; border-radius: var(--radius-card); background: var(--color-paper-2); color: var(--color-ink); box-shadow: var(--glass-hi), var(--shadow-card); overflow: auto; overscroll-behavior: contain; }
+.gallery { width: min(1200px, calc(100% - 2 * var(--space-md))); max-height: calc(100 * var(--dvh) - 2 * var(--space-md)); padding: 0; border: 0; border-radius: var(--radius-card); background: var(--color-paper-2); color: var(--color-ink); box-shadow: var(--glass-hi), var(--shadow-card); overflow: auto; overscroll-behavior: contain; }
 .gallery::backdrop { background: color-mix(in oklab, var(--color-shade) 80%, transparent); }
 .gallery[open] { animation: rise var(--dur-long) var(--ease-out); }
 @media (prefers-reduced-motion: reduce) { .gallery[open] { animation: none; } }
@@ -297,7 +297,7 @@ html:not(.js) .tour__img:not(.is-on) { display: none; }
 
 /* ---------- footer: a mast ---------- */
 .foot { padding-block: var(--section-gap-s) calc(var(--space-2xl) + 80px); border-top: var(--rule-hair) solid var(--color-rule); }
-.foot__mark { font: var(--display-weight) clamp(3.5rem, 11vw, 10rem)/0.95 var(--font-display); letter-spacing: -0.035em; color: var(--color-ink); overflow-wrap: break-word; min-width: 0; }
+.foot__mark { font: var(--display-weight) clamp(3.5rem, 11 * var(--vw), 10rem)/0.95 var(--font-display); letter-spacing: -0.035em; color: var(--color-ink); overflow-wrap: break-word; min-width: 0; }
 .foot__row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-lg); margin-top: var(--space-xl); padding-top: var(--space-lg); border-top: var(--rule-hair) solid var(--color-rule); }
 .foot__where { color: var(--color-ink-2); }
 .foot__links { display: flex; flex-wrap: wrap; gap: var(--space-2xs) var(--space-lg); margin: 0; padding: 0; list-style: none; }
@@ -314,7 +314,7 @@ body:has(.dock:not(.is-away):not([hidden])) .foot { padding-bottom: calc(var(--s
 .dock__sum strong { color: var(--color-ink); font-weight: 600; }
 
 /* ---------- the booking sheet ---------- */
-.book { width: min(920px, calc(100% - 2 * var(--space-md))); max-height: calc(100dvh - 2 * var(--space-md)); padding: 0; border: 0; border-radius: var(--radius-card); background: var(--color-paper-2); color: var(--color-ink); box-shadow: var(--glass-hi), var(--shadow-card); overflow: auto; }
+.book { width: min(920px, calc(100% - 2 * var(--space-md))); max-height: calc(100 * var(--dvh) - 2 * var(--space-md)); padding: 0; border: 0; border-radius: var(--radius-card); background: var(--color-paper-2); color: var(--color-ink); box-shadow: var(--glass-hi), var(--shadow-card); overflow: auto; }
 .book::backdrop { background: color-mix(in oklab, var(--color-shade) 72%, transparent); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
 .book[open] { animation: rise var(--dur-long) var(--ease-out); }
 @keyframes rise { from { opacity: 0; transform: translateY(16px); } }
@@ -364,7 +364,6 @@ body:has(.dock:not(.is-away):not([hidden])) .foot { padding-bottom: calc(var(--s
   .near__list li { grid-template-columns: minmax(0, 1fr); gap: var(--space-2xs); }
   .terms__list > div { grid-template-columns: minmax(0, 1fr); gap: var(--space-2xs); }
 }
-@media (min-width: 1680px) { .hero h1 { font-size: 5rem; } }
 .book .form__help:empty { display: none; }
 .nights__strip::after { content: ""; width: var(--space-md); }
 @media (max-width: 40rem) { .home-row__price .c { display: none; } .home-row__price { min-width: 0; } }
@@ -373,3 +372,14 @@ body:has(.dock:not(.is-away):not([hidden])) .foot { padding-bottom: calc(var(--s
 
 /* phones: room under the nav for the stacked listings ribbon */
 @media (max-width: 40rem) { .hero__photo, .hero__scrim { min-height: calc(var(--nav-h) + var(--space-4xl) * 2); } }
+
+/* ---------- wide screens: scale the whole page up ----------
+ * At 100% a 1920px screen left the page small in a wide field. Scaling it so the
+ * layout always sees about 1280px wide matches how it reads at 150% browser zoom. */
+@media (min-width: 1440px) { :root { --z: 1.125; } }
+@media (min-width: 1600px) { :root { --z: 1.25; } }
+@media (min-width: 1760px) { :root { --z: 1.375; } }
+@media (min-width: 1920px) { :root { --z: 1.5; } }
+@media (min-width: 2240px) { :root { --z: 1.75; } }
+@media (min-width: 2560px) { :root { --z: 2; } }
+html { zoom: var(--z); }
