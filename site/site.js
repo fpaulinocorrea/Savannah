@@ -181,7 +181,7 @@
       drawStrip();
       if (info.booking === 'request') {
         $('[data-b-pay]').textContent = 'Send booking request';
-        $('[data-b-next]').innerHTML = '<li>Nothing is charged now.</li><li>Felipe texts you to confirm your nights, usually within the hour.</li><li>He sends the check-in details before you arrive.</li>';
+        $('[data-b-next]').innerHTML = '<li>Nothing is charged now.</li><li>Felipe texts you to confirm your nights, usually within the hour.</li><li>He sends the check-in details before you arrive.</li><li>Free cancellation until 5 days before check-in.</li>';
       }
     } catch (e) {
       live.textContent = 'Calendar unavailable';
