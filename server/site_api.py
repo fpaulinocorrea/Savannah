@@ -21,7 +21,7 @@ from datetime import date, datetime, timedelta, timezone
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel
 from sqlmodel import Field, Session, SQLModel, select
 
@@ -667,6 +667,9 @@ async def only_the_website(request: Request, call_next):
     """On the website's own address, every path is the website's; the rest of Savannah stays private."""
     host = (request.headers.get("x-forwarded-host") or request.headers.get("host") or "").split(":")[0].lower()
     wanted = site_host()
+    if wanted and host == f"www.{wanted}":  # www is a common way in: send it to the one true address
+        query = f"?{request.url.query}" if request.url.query else ""
+        return RedirectResponse(f"https://{wanted}{request.url.path}{query}", status_code=301)
     if wanted and host == wanted and not request.url.path.startswith("/site/"):
         request.scope["path"] = "/site" + (request.url.path if request.url.path != "/" else "/")
         request.scope["raw_path"] = request.scope["path"].encode()
