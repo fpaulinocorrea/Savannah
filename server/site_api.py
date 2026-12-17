@@ -81,6 +81,10 @@ class SiteRequest(SQLModel, table=True):
 # ---------- settings ----------
 
 
+# Vrbo has no way to read ratings, so Felipe types them in Settings; these are the figures on Dec 17, 2026
+VRBO_DEFAULT = {"craftsman": {"rating": 10.0, "count": 9}, "cottage": {"rating": 9.2, "count": 12}}
+
+
 def settings(db: Session) -> dict:
     try:
         s = json.loads(get_setting(db, "site_settings") or "{}")
@@ -93,6 +97,7 @@ def settings(db: Session) -> dict:
         "tax_percent": float(s["tax_percent"]) if "tax_percent" in s else DEFAULT_TAX,
         "tax_confirmed": bool(s.get("tax_confirmed")),
         "cleaning_cents": {k: int(fees.get(k, h["cleaning_cents"])) for k, h in HOMES.items()},
+        "vrbo": {k: {**VRBO_DEFAULT[k], **((s.get("vrbo") or {}).get(k) or {})} for k in HOMES},
         "stripe": bool(get_setting(db, "stripe_key")),
         "stripe_test": (get_setting(db, "stripe_key") or "").startswith("sk_test"),
     }
@@ -462,7 +467,14 @@ def _pick_quotes(items: list[dict], n: int = 3) -> list[dict]:
 
 @router.get("/site/api/reviews")
 async def reviews():
-    """Each home's rating and a few recent guest words, from the reviews Hospitable keeps."""
+    """Each home's Airbnb rating and a few recent guest words, from the reviews Hospitable keeps,
+    plus the Vrbo ratings typed in Settings (Vrbo offers no way to read them)."""
+    with Session(engine) as db:
+        vrbo = settings(db)["vrbo"]
+    return {**await _airbnb_reviews(), "vrbo": vrbo}
+
+
+async def _airbnb_reviews() -> dict:
     if _reviews["data"] and time.time() - _reviews["at"] < REVIEWS_FRESH:
         return _reviews["data"]
     with Session(engine) as db:
@@ -680,6 +692,7 @@ class SiteSettingsBody(BaseModel):
     tax_percent: float | None = None
     cleaning_cents: dict[str, int] | None = None
     stripe_key: str | None = None
+    vrbo: dict[str, dict[str, float]] | None = None
 
 
 @router.post("/api/site")
@@ -703,6 +716,18 @@ def save_site_settings(body: SiteSettingsBody, db: Session = Depends(require_log
         s["tax_percent"], s["tax_confirmed"] = round(body.tax_percent, 3), True
     if body.cleaning_cents is not None:
         s["cleaning_cents"] = {k: max(0, int(v)) for k, v in body.cleaning_cents.items() if k in HOMES}
+    if body.vrbo is not None:
+        vrbo = {}
+        for k, v in body.vrbo.items():
+            if k not in HOMES:
+                continue
+            rating, count = float(v.get("rating", 0)), int(v.get("count", 0))
+            if not 1 <= rating <= 10:
+                raise HTTPException(422, "A Vrbo rating is out of 10, like 9.2.")
+            if not 0 <= count <= 10000:
+                raise HTTPException(422, "The Vrbo review count should be a whole number.")
+            vrbo[k] = {"rating": round(rating, 1), "count": count}
+        s["vrbo"] = vrbo
     if body.stripe_key is not None:
         key = body.stripe_key.strip()
         if key and not re.fullmatch(r"(sk|rk)_(live|test)_[A-Za-z0-9]+", key):

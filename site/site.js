@@ -189,17 +189,36 @@
     }
   }
 
+  // 5 → 5.0, 4.81 → 4.81, 4.8 → 4.8, the way Airbnb writes a rating
+  const stars = (n) => n.toFixed(2).replace(/0$/, '');
+
   async function loadReviews() {
     let r;
     try { r = await api('reviews'); } catch { return; }
-    if (!r || !Object.keys(r).length) return;
+    if (!r) return;
+    // the ribbon under the nav: Airbnb from Hospitable, Vrbo as typed in Savannah's Settings
+    const NAME_LONG = { craftsman: 'The Craftsman House', cottage: 'The Cottage' };
+    for (const h of ['craftsman', 'cottage']) {
+      const a = r[h], v = r.vrbo && r.vrbo[h];
+      const air = $(`[data-listed="${h} airbnb"]`), vr = $(`[data-listed="${h} vrbo"]`);
+      if (a && air) {
+        air.querySelector('b').textContent = `★ ${stars(a.average)}`;
+        air.setAttribute('aria-label', `${NAME_LONG[h]} on Airbnb, rated ${stars(a.average)} out of 5 from ${a.count} reviews`);
+      }
+      if (v && v.count && vr) {
+        const score = String(Math.round(v.rating * 10) / 10);
+        vr.querySelector('b').textContent = `${score}/10`;
+        vr.setAttribute('aria-label', `${NAME_LONG[h]} on Vrbo, rated ${score} out of 10 from ${v.count} reviews`);
+      }
+    }
+    if (!r.craftsman && !r.cottage) return;  // Hospitable unreachable: keep the reviews section hidden
     const tally = $('[data-tally]'), list = $('[data-quotes]');
     tally.replaceChildren();
     list.replaceChildren();
     for (const h of ['craftsman', 'cottage']) {
       const x = r[h];
       if (!x) continue;
-      const avg = x.average.toFixed(1);
+      const avg = stars(x.average);
       const row = document.createElement('div');
       row.innerHTML = `<dt></dt><dd>${avg}<span>${x.count} reviews</span></dd>`;
       row.firstChild.textContent = NAMES[h];

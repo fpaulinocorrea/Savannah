@@ -1759,3 +1759,5 @@ a.app-card:hover { border-color: var(--line-strong); }
 .site-recent { margin: 16px 0 0; padding: 0; list-style: none; display: grid; gap: 6px; }
 .row-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .convo-phone { display: flex; align-items: center; gap: 8px; margin-top: 2px; }
+.site-vrbo { display: flex; align-items: center; gap: 8px; }
+.site-vrbo input { width: 6rem; }

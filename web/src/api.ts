@@ -262,6 +262,7 @@ export interface SiteInfo {
   tax_percent: number
   tax_confirmed: boolean
   cleaning_cents: Record<string, number>
+  vrbo: Record<string, { rating: number; count: number }>
   stripe: boolean
   stripe_test: boolean
   homes: Record<string, string>
@@ -335,7 +336,7 @@ export const api = {
   connections: () => request<Connections>('GET', '/connections'),
   hooks: () => request<HooksInfo>('GET', '/hooks'),
   site: () => request<SiteInfo>('GET', '/site'),
-  saveSite: (body: Partial<{ host: string; brand: string; tax_percent: number; cleaning_cents: Record<string, number>; stripe_key: string }>) => request<SiteInfo>('POST', '/site', body),
+  saveSite: (body: Partial<{ host: string; brand: string; tax_percent: number; cleaning_cents: Record<string, number>; stripe_key: string; vrbo: Record<string, { rating: number; count: number }> }>) => request<SiteInfo>('POST', '/site', body),
   setHookHost: (host: string) => request<HooksInfo>('POST', '/hooks', { host }),
   testHooks: () => request<{ ok: boolean; message: string }>('POST', '/hooks/test'),
   saveKey: (name: 'hospitable' | 'claude', key: string) => request<TestResult>('POST', `/connections/${name}`, { key }),

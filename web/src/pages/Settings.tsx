@@ -220,12 +220,14 @@ function WebsiteSettings() {
   const [tax, setTax] = useState('')
   const [fees, setFees] = useState<Record<string, string>>({})
   const [stripeKey, setStripeKey] = useState('')
+  const [vrbo, setVrbo] = useState<Record<string, { rating: string; count: string }>>({})
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
   const [busy, setBusy] = useState(false)
 
   const fill = (x: SiteInfo) => {
     setInfo(x); setHost(x.host); setBrand(x.brand); setTax(String(x.tax_percent))
     setFees(Object.fromEntries(Object.entries(x.cleaning_cents).map(([k, v]) => [k, dollars(v)])))
+    setVrbo(Object.fromEntries(Object.entries(x.vrbo).map(([k, v]) => [k, { rating: String(v.rating), count: String(v.count) }])))
   }
   useEffect(() => { api.site().then(fill).catch(() => {}) }, [])
 
@@ -236,6 +238,7 @@ function WebsiteSettings() {
       const body: Parameters<typeof api.saveSite>[0] = {
         host, brand, tax_percent: Number(tax),
         cleaning_cents: Object.fromEntries(Object.entries(fees).map(([k, v]) => [k, Math.round(Number(v) * 100)])),
+        vrbo: Object.fromEntries(Object.entries(vrbo).map(([k, v]) => [k, { rating: Number(v.rating), count: Number(v.count) }])),
       }
       if (stripeKey.trim()) body.stripe_key = stripeKey.trim()
       fill(await api.saveSite(body))
@@ -276,6 +279,18 @@ function WebsiteSettings() {
             <input inputMode="decimal" value={fees[k] ?? ''} onChange={(e) => setFees({ ...fees, [k]: e.target.value })} />
           </label>
         ))}
+        {Object.entries(info.homes).map(([k, name]) => (
+          <div className="field" key={`vrbo-${k}`}>
+            <span>Vrbo rating, {name}</span>
+            <div className="site-vrbo">
+              <input aria-label={`Vrbo rating out of 10, ${name}`} inputMode="decimal" value={vrbo[k]?.rating ?? ''} onChange={(e) => setVrbo({ ...vrbo, [k]: { ...vrbo[k], rating: e.target.value } })} />
+              <span className="muted small">out of 10, from</span>
+              <input aria-label={`Vrbo review count, ${name}`} inputMode="numeric" value={vrbo[k]?.count ?? ''} onChange={(e) => setVrbo({ ...vrbo, [k]: { ...vrbo[k], count: e.target.value } })} />
+              <span className="muted small">reviews</span>
+            </div>
+          </div>
+        ))}
+        <p className="muted small">Shown at the top of the site with a link to each Vrbo listing. Vrbo doesn't share ratings, so update these when they change. Airbnb ratings update by themselves from Hospitable.</p>
         <label className="field">
           <span>Lodging and sales tax (%)</span>
           <input inputMode="decimal" value={tax} onChange={(e) => setTax(e.target.value)} />
