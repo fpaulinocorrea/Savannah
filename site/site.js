@@ -1,13 +1,19 @@
-// South Pearl: the nights strip, the booking sheet, the tours and the message form.
+// South Pearl: the nights strip, the booking sheet, the tours, reviews, photos and the message form.
 // Prices and open nights come live from Hospitable through Savannah (api/...).
 (() => {
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const STRIP_DAYS = 120;
+  const PHOTOS = { craftsman: 18, cottage: 14 };
+  const COVER = { craftsman: 5, cottage: 2 }; // the photo each Airbnb listing leads with
+  const NAMES = { craftsman: 'The Craftsman House', cottage: 'The Cottage' };
   const ICON_OK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   const ICON_OPEN = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" stroke-width="2.2"/></svg>';
+  const ICON_STAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9L12 16.9l-5.2 2.8 1-5.9-4.3-4.1 5.9-.8z" fill="currentColor"/></svg>';
+  const coarse = matchMedia('(pointer: coarse)').matches;
+  const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  const state = { home: 'craftsman', cal: {}, info: null, inDay: null, outDay: null };
+  const state = { home: 'craftsman', cal: {}, info: null, inDay: null, outDay: null, quote: null };
 
   // ---------- helpers ----------
   const api = async (path, body) => {
@@ -23,6 +29,7 @@
   const nightsBetween = (a, b) => Math.round((parse(b) - parse(a)) / 864e5);
   const short = (s) => parse(s).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
   const long = (s) => parse(s).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+  const span = (a, b) => (parse(a).getMonth() === parse(b).getMonth() ? `${short(a)} to ${parse(b).getDate()}` : `${short(a)} to ${short(b)}`);
   const money = (cents, html = true) => {
     const whole = Math.floor(cents / 100), c = cents % 100;
     const w = '$' + whole.toLocaleString('en-US');
@@ -42,7 +49,7 @@
       stateEl.classList.toggle('is-taken', !tonight.available);
       stateEl.innerHTML = tonight.available ? `${ICON_OK}Open tonight` : `${ICON_OPEN}Booked tonight`;
       const open = ds.slice(0, 60).filter((d) => d.available && d.price > 0).map((d) => d.price);
-      fromEl.innerHTML = open.length ? `from ${money(Math.min(...open))}` : 'Full for now';
+      fromEl.innerHTML = open.length ? `from ${money(Math.min(...open))}<span class="c"> a night</span>` : 'Full for now';
     }
   }
 
@@ -60,18 +67,18 @@
       b.className = 'night';
       b.dataset.date = d.date;
       const dt = parse(d.date);
-      const pct = hi > lo ? 34 + ((d.price - lo) / (hi - lo)) * 66 : 70;
+      const pct = hi > lo ? 30 + ((d.price - lo) / (hi - lo)) * 70 : 70;
       b.style.setProperty('--h', `${Math.round(pct)}%`);
       b.style.setProperty('--i', Math.min(i, 40));
       const first = i === 0 || dt.getDate() === 1;
-      b.innerHTML = `${first ? `<span class="night__month" aria-hidden="true">${dt.toLocaleDateString(undefined, { month: 'long' })}</span>` : ''}<span class="night__bar"></span><span class="night__day" aria-hidden="true">${dt.toLocaleDateString(undefined, { weekday: 'narrow' })}<b>${dt.getDate()}</b></span>`;
-      b.setAttribute('aria-label', `${long(d.date)}, ${d.available ? money(d.price, false) : 'taken'}`);
+      const price = d.available ? money(d.price, false).replace('.00', '') : '';
+      b.innerHTML = `${first ? `<span class="night__month" aria-hidden="true">${dt.toLocaleDateString(undefined, { month: 'long' })}</span>` : ''}<span class="night__col"><span class="night__price" aria-hidden="true" data-price="${price}">${price}</span><span class="night__bar"></span></span><span class="night__day" aria-hidden="true">${dt.toLocaleDateString(undefined, { weekday: 'narrow' })}<b>${dt.getDate()}</b></span>`;
+      b.setAttribute('aria-label', `${long(d.date)}, ${d.available ? money(d.price, false) + ' a night' : 'taken'}`);
       if (!d.available) b.setAttribute('aria-disabled', 'true');
-      b.title = d.available ? `${long(d.date)}  ${money(d.price, false)}` : `${long(d.date)}  taken`;
       frag.append(b);
     });
     strip.replaceChildren(frag);
-    // start the strip a few nights before the first open one, so a booked week doesn't hide the rest
+    // start a couple of nights before the first open one, so a booked week doesn't hide the rest
     const firstOpen = ds.findIndex((d) => d.available);
     strip.scrollLeft = firstOpen > 3 ? strip.children[firstOpen - 2].offsetLeft - 8 : 0;
     paint();
@@ -82,6 +89,7 @@
     h.textContent = text;
     h.classList.toggle('is-warn', warn);
   }
+  const startHint = () => hint(`${coarse ? 'Tap' : 'Pick'} the night you arrive, then the morning you leave.`);
 
   function pick(date) {
     const map = byDate();
@@ -90,8 +98,8 @@
       // a new check-in
       if (!d || !d.available) { hint('That night is taken. Pick another.', true); return; }
       if (d.no_checkin) { hint('Check-in isn’t possible that day. Pick another.', true); return; }
-      state.inDay = date; state.outDay = null;
-      hint(d.min_stay > 1 ? `Now the morning you leave. Stays from ${short(date)} are ${d.min_stay} nights or more.` : 'Now tap the morning you leave.');
+      state.inDay = date; state.outDay = null; state.quote = null;
+      hint(d.min_stay > 1 ? `Now the morning you leave. Stays from ${short(date)} are ${d.min_stay} nights or more.` : `Arriving ${long(date)}. Now the morning you leave.`);
     } else {
       // the check-out morning: every night before it must be free
       for (let n = state.inDay; n < date; n = addDays(n, 1)) {
@@ -101,9 +109,10 @@
       if (nightsBetween(state.inDay, date) < need) { hint(`Stays from ${short(state.inDay)} are ${need} nights or more.`, true); return; }
       if (d && d.no_checkout) { hint('Check-out isn’t possible that day. Pick another.', true); return; }
       state.outDay = date;
-      hint('Nights picked. Tap another night to start over.');
+      hint(`Leaving ${long(date)}. Pick another night to start over.`);
     }
     paint();
+    priceStay();
   }
 
   function stayCents() {
@@ -114,26 +123,43 @@
     return t;
   }
 
+  // the full price, cleaning and tax included, as soon as the nights are picked
+  let quoteSeq = 0;
+  async function priceStay() {
+    state.quote = null;
+    if (!state.inDay || !state.outDay) return;
+    const seq = ++quoteSeq;
+    try {
+      const q = await api('quote', { home: state.home, arrival: state.inDay, departure: state.outDay, guests: 1 });
+      if (seq === quoteSeq) { state.quote = q; paint(); }
+    } catch (e) {
+      if (seq === quoteSeq) hint(e.message, true);
+    }
+  }
+
   function paint() {
     $$('.night').forEach((b) => {
       const dt = b.dataset.date;
       const inRange = state.inDay && (state.outDay ? dt >= state.inDay && dt < state.outDay : dt === state.inDay);
+      const isOut = !!state.outDay && dt === state.outDay;
       b.classList.toggle('is-in', !!inRange);
-      b.classList.toggle('is-out', !!state.outDay && dt === state.outDay);
+      b.classList.toggle('is-out', isOut);
       b.setAttribute('aria-pressed', inRange ? 'true' : 'false');
+      const tag = $('.night__price', b);
+      tag.textContent = isOut ? 'Out' : tag.dataset.price;
     });
     const sum = $('[data-sum]'), go = $('[data-open-book]'), foot = $('[data-foot]'), dockSum = $('[data-dock-sum]');
-    const name = state.info ? state.info.homes[state.home].name : '';
+    const name = NAMES[state.home];
     if (state.inDay && state.outDay) {
       const n = nightsBetween(state.inDay, state.outDay);
-      const text = `<strong>${short(state.inDay)} to ${short(state.outDay)}</strong>, ${n} night${n > 1 ? 's' : ''}, ${money(stayCents())} before cleaning and tax`;
-      sum.innerHTML = text;
-      dockSum.innerHTML = `<strong>${name}</strong>, ${short(state.inDay)} to ${short(state.outDay)}`;
+      const total = state.quote ? `${money(state.quote.total_cents)} total with cleaning and tax` : `${money(stayCents())} for the nights`;
+      sum.innerHTML = `<strong>${span(state.inDay, state.outDay)}, ${n} night${n > 1 ? 's' : ''}</strong><br>${total}`;
+      dockSum.innerHTML = `<strong>${name}</strong>, ${span(state.inDay, state.outDay)}${state.quote ? `, ${money(state.quote.total_cents)}` : ''}`;
       go.disabled = false;
       foot.classList.add('is-set');
     } else {
       sum.textContent = state.inDay ? `Arriving ${long(state.inDay)}.` : 'No dates yet.';
-      dockSum.innerHTML = name ? `<strong>${name}</strong>, pick your nights` : 'Pick your nights';
+      dockSum.innerHTML = `<strong>${name}</strong>, pick your nights`;
       go.disabled = true;
       foot.classList.remove('is-set');
     }
@@ -142,6 +168,7 @@
   // ---------- loading ----------
   async function load() {
     const live = $('[data-live]');
+    startHint();
     try {
       const [info, a, b] = await Promise.all([api('homes'), api('calendar/craftsman'), api('calendar/cottage')]);
       state.info = info;
@@ -154,7 +181,7 @@
       drawStrip();
       if (info.booking === 'request') {
         $('[data-b-pay]').textContent = 'Send booking request';
-        $('[data-b-fine]').textContent = 'Nothing is charged now. Felipe confirms your nights by text.';
+        $('[data-b-next]').innerHTML = '<li>Nothing is charged now.</li><li>Felipe texts you to confirm your nights, usually within the hour.</li><li>He sends the check-in details before you arrive.</li>';
       }
     } catch (e) {
       live.textContent = 'Calendar unavailable';
@@ -162,14 +189,98 @@
     }
   }
 
+  async function loadReviews() {
+    let r;
+    try { r = await api('reviews'); } catch { return; }
+    if (!r || !Object.keys(r).length) return;
+    const tally = $('[data-tally]'), list = $('[data-quotes]');
+    tally.replaceChildren();
+    list.replaceChildren();
+    for (const h of ['craftsman', 'cottage']) {
+      const x = r[h];
+      if (!x) continue;
+      const avg = x.average.toFixed(1);
+      const row = document.createElement('div');
+      row.innerHTML = `<dt></dt><dd>${avg}<span>${x.count} reviews</span></dd>`;
+      row.firstChild.textContent = NAMES[h];
+      tally.append(row);
+      const rating = $(`[data-rating="${h}"]`);
+      rating.className = 'home-row__rating';
+      rating.innerHTML = `${ICON_STAR}${avg} (${x.count})`;
+      rating.setAttribute('aria-label', `rated ${avg} out of 5 from ${x.count} reviews`);
+    }
+    // the newest short five-star words, set large
+    const quotes = [];
+    for (let i = 0; i < 2; i++) for (const h of ['craftsman', 'cottage']) if (r[h] && r[h].quotes[i]) quotes.push({ ...r[h].quotes[i], home: NAMES[h] });
+    for (const q of quotes.slice(0, 1)) {
+      const li = document.createElement('li');
+      const bq = document.createElement('blockquote');
+      bq.textContent = q.text;
+      const who = document.createElement('p');
+      const when = q.when ? parse(q.when + '-15').toLocaleDateString(undefined, { month: 'long', year: 'numeric' }) : '';
+      who.textContent = `${q.name}, ${q.home}${when ? `, ${when}` : ''}`;
+      li.append(bq, who);
+      list.append(li);
+    }
+    $('[data-reviews]').hidden = false;
+  }
+
+  // ---------- photos ----------
+  const gallery = $('[data-gallery-sheet]');
+  $$('[data-gallery]').forEach((btn) => btn.addEventListener('click', () => {
+    const home = btn.dataset.gallery, n = PHOTOS[home];
+    $('[data-gallery-title]').textContent = NAMES[home];
+    const order = [COVER[home], ...Array.from({ length: n }, (_, i) => i).filter((i) => i !== COVER[home])];
+    $('[data-gallery-grid]').replaceChildren(...order.map((k, i) => {
+      const img = new Image();
+      const f = `photos/gallery/${home}-${String(k).padStart(2, '0')}`;
+      img.src = `${f}-600.jpg`;
+      img.srcset = `${f}-600.jpg 600w, ${f}-1440.jpg 1440w`;
+      img.sizes = i === 0 ? '(min-width: 60rem) 1150px, 100vw' : '(min-width: 60rem) 575px, 100vw';
+      img.alt = `${NAMES[home]}, photo ${i + 1} of ${n}`;
+      img.loading = i < 3 ? 'eager' : 'lazy';
+      img.width = 1440; img.height = 960;
+      return img;
+    }));
+    gallery.showModal();
+    gallery.scrollTop = 0;
+  }));
+  gallery.addEventListener('click', (e) => { if (e.target === gallery) gallery.close(); });
+
+  // ---------- form checks, one message per field ----------
+  function fieldError(el, msg) {
+    const err = document.getElementById(el.id + '-err');
+    el.setAttribute('aria-invalid', msg ? 'true' : 'false');
+    if (err) err.textContent = msg || '';
+  }
+  const EMPTY = { first_name: 'Add your first name.', last_name: 'Add your last name.', phone: 'Add a phone number Felipe can text.', text: 'Write your message.' };
+  function check(form) {
+    let bad = null;
+    $$('input[required], textarea[required]', form).forEach((el) => {
+      const v = el.value.trim();
+      let msg = '';
+      if (!v) msg = EMPTY[el.name] || 'Fill this in.';
+      else if (el.type === 'tel' && v.replace(/\D/g, '').length < 10) msg = 'That number looks short. Include the area code.';
+      fieldError(el, msg);
+      if (msg && !bad) bad = el;
+    });
+    if (bad) bad.focus();
+    return !bad;
+  }
+  $$('input, textarea').forEach((el) => el.addEventListener('input', () => { if (el.getAttribute('aria-invalid') === 'true') fieldError(el, ''); }));
+  const serverError = (err, phoneEl, help) => {
+    if (/phone/i.test(err.message)) { fieldError(phoneEl, err.message); phoneEl.focus(); help.textContent = ''; }
+    else { help.textContent = err.message; help.classList.add('is-error'); }
+  };
+
   // ---------- the booking sheet ----------
   const sheet = $('[data-book]');
-  let quote = null;
 
   async function openSheet() {
     if (!state.inDay || !state.outDay) { toPlan(); return; }
     const home = state.info.homes[state.home];
     $('[data-b-home]').textContent = home.name;
+    $('[data-b-photo]').src = `photos/gallery/${state.home}-${String(COVER[state.home]).padStart(2, '0')}-600.jpg`;
     const n = nightsBetween(state.inDay, state.outDay);
     $('[data-b-dates]').textContent = `${long(state.inDay)} to ${long(state.outDay)}, ${n} night${n > 1 ? 's' : ''}`;
     const sel = $('[data-b-guests]');
@@ -186,9 +297,10 @@
     pay.disabled = true;
     body.innerHTML = '<tr><td>Pricing your stay</td><td></td></tr>';
     try {
-      quote = await api('quote', { home: state.home, arrival: state.inDay, departure: state.outDay, guests: Number($('[data-b-guests]').value) });
+      const quote = await api('quote', { home: state.home, arrival: state.inDay, departure: state.outDay, guests: Number($('[data-b-guests]').value) });
+      const avg = Math.round(quote.stay_cents / quote.nights);
       body.innerHTML = `
-        <tr><td>${quote.nights} night${quote.nights > 1 ? 's' : ''}</td><td>${money(quote.stay_cents)}</td></tr>
+        <tr><td>${quote.nights} night${quote.nights > 1 ? 's' : ''}, about ${money(avg, false)} each</td><td>${money(quote.stay_cents)}</td></tr>
         <tr><td>Cleaning</td><td>${money(quote.cleaning_cents)}</td></tr>
         <tr><td>Lodging and sales tax, ${quote.tax_percent}%</td><td>${money(quote.taxes_cents)}</td></tr>
         <tr class="total"><td>Total</td><td>${money(quote.total_cents)}</td></tr>`;
@@ -203,27 +315,18 @@
     }
   }
 
-  function check(form) {
-    let bad = null;
-    $$('input[required], textarea[required]', form).forEach((el) => {
-      const ok = el.value.trim().length > (el.type === 'tel' ? 6 : 0);
-      el.setAttribute('aria-invalid', ok ? 'false' : 'true');
-      if (!ok && !bad) bad = el;
-    });
-    if (bad) bad.focus();
-    return !bad;
-  }
-
   $('[data-b-guests]').addEventListener('change', refreshQuote);
+  sheet.addEventListener('click', (e) => { if (e.target === sheet) sheet.close(); });
   $('[data-b-form]').addEventListener('submit', async (e) => {
     e.preventDefault();
     const form = e.currentTarget, help = $('[data-b-help]'), pay = $('[data-b-pay]');
     help.classList.remove('is-error');
-    if (!check(form)) { help.textContent = 'Add your name and phone number.'; help.classList.add('is-error'); return; }
+    help.textContent = '';
+    if (!check(form)) return;
     const f = new FormData(form);
     pay.setAttribute('aria-busy', 'true');
     pay.disabled = true;
-    help.textContent = state.info.booking === 'pay' ? 'Opening the secure payment page' : 'Sending';
+    help.textContent = state.info.booking === 'pay' ? 'Opening the secure payment page' : 'Sending your request';
     try {
       const r = await api('book', {
         home: state.home, arrival: state.inDay, departure: state.outDay, guests: Number($('[data-b-guests]').value),
@@ -231,8 +334,7 @@
       });
       window.location.href = r.pay_url || r.link;
     } catch (err) {
-      help.textContent = err.message;
-      help.classList.add('is-error');
+      serverError(err, $('#b-phone'), help);
       pay.removeAttribute('aria-busy');
       pay.disabled = false;
     }
@@ -243,7 +345,8 @@
     e.preventDefault();
     const form = e.currentTarget, help = $('[data-help]', form), btn = $('button[type="submit"]', form);
     help.classList.remove('is-error');
-    if (!check(form)) { help.textContent = 'Add your name, phone and message.'; help.classList.add('is-error'); return; }
+    help.textContent = '';
+    if (!check(form)) return;
     const f = Object.fromEntries(new FormData(form));
     if (state.inDay && state.outDay) Object.assign(f, { home: state.home, arrival: state.inDay, departure: state.outDay });
     btn.setAttribute('aria-busy', 'true');
@@ -252,13 +355,13 @@
     try {
       const r = await api('message', f);
       form.reset();
-      help.innerHTML = 'Sent to Felipe. His reply shows on <a></a>, so keep the link.';
-      const a = $('a', help);
-      a.href = r.link;
-      a.textContent = 'your conversation page';
+      $('[data-ask-fields]').hidden = true;
+      const sent = $('[data-sent]');
+      $('[data-sent-link]').href = r.link || '#';
+      sent.hidden = false;
+      sent.focus();
     } catch (err) {
-      help.textContent = err.message;
-      help.classList.add('is-error');
+      serverError(err, $('#a-phone'), help);
     }
     btn.removeAttribute('aria-busy');
     btn.disabled = false;
@@ -293,29 +396,33 @@
   // ---------- wiring ----------
   function toPlan(e) {
     if (e) e.preventDefault();
-    $('#plan').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center' });
+    $('#plan').scrollIntoView({ behavior: calm() ? 'auto' : 'smooth', block: 'center' });
     setTimeout(() => $('[data-strip]').focus({ preventScroll: true }), 400);
   }
   $$('[data-to-plan]').forEach((a) => a.addEventListener('click', toPlan));
   $('[data-plan]').addEventListener('submit', (e) => { e.preventDefault(); openSheet(); });
   $('[data-dock-go]').addEventListener('click', () => (state.inDay && state.outDay ? openSheet() : toPlan()));
   $('[data-strip]').addEventListener('click', (e) => { const b = e.target.closest('.night'); if (b) pick(b.dataset.date); });
+  $$('[data-scroll]').forEach((b) => b.addEventListener('click', () => {
+    const strip = $('[data-strip]');
+    strip.scrollBy({ left: Number(b.dataset.scroll) * strip.clientWidth * 0.8, behavior: calm() ? 'auto' : 'smooth' });
+  }));
   $$('input[name="home"]').forEach((r) => r.addEventListener('change', () => {
-    state.home = r.value; state.inDay = state.outDay = null;
-    hint('Tap the night you arrive, then the morning you leave.');
+    state.home = r.value; state.inDay = state.outDay = null; state.quote = null;
+    startHint();
     drawStrip();
   }));
-  $$('input, textarea').forEach((el) => el.addEventListener('input', () => el.removeAttribute('aria-invalid')));
 
   // the dock shows once the planner is off screen; the nav darkens past the photograph
   const dock = $('[data-dock]'), nav = $('[data-nav]');
   dock.hidden = false;
   dock.classList.add('is-away');
-  let planSeen = true, footSeen = false;
-  const sync = () => dock.classList.toggle('is-away', planSeen || footSeen || window.scrollY < 200);
+  let planSeen = true, askSeen = false;
+  const sync = () => dock.classList.toggle('is-away', planSeen || askSeen || window.scrollY < 200);
   new IntersectionObserver(([e]) => { planSeen = e.isIntersecting; sync(); }, { threshold: 0.15 }).observe($('#plan'));
-  new IntersectionObserver(([e]) => { footSeen = e.isIntersecting; sync(); }, { threshold: 0.2 }).observe($('#ask'));
+  new IntersectionObserver(([e]) => { askSeen = e.isIntersecting; sync(); }, { threshold: 0.2 }).observe($('#ask'));
   new IntersectionObserver(([e]) => nav.classList.toggle('is-down', !e.isIntersecting), { rootMargin: '-40% 0px 0px 0px' }).observe($('.hero'));
 
   load();
+  loadReviews();
 })();

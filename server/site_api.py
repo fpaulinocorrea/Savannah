@@ -224,7 +224,7 @@ def _quote(days: list[dict], held: set[str], s: dict, home: str, arrival: str, d
     }
 
 
-CAPACITY = {"craftsman": 6, "cottage": 2}  # Hospitable's guest limits for each listing
+CAPACITY = {"craftsman": 8, "cottage": 2}  # the guest limits on the Airbnb listings (Hospitable still says 6 for the Craftsman)
 
 
 # ---------- small guards ----------
@@ -246,7 +246,7 @@ def _phone(raw: str) -> str:
     if len(digits) == 10:
         digits = "1" + digits
     if not 11 <= len(digits) <= 15:
-        raise HTTPException(422, "Check your phone number. Include the area code.")
+        raise HTTPException(422, "That phone number looks short. Include the area code, like 303 555 0142.")
     return "+" + digits
 
 
@@ -439,6 +439,49 @@ async def watcher() -> None:
 
 
 # ---------- what the website asks for ----------
+
+
+_reviews: dict = {"at": 0.0, "data": None}
+REVIEWS_FRESH = 12 * 3600
+
+
+def _pick_quotes(items: list[dict], n: int = 3) -> list[dict]:
+    """Recent five-star reviews short enough to read at a glance, first names only."""
+    out = []
+    for i in sorted(items, key=lambda x: x.get("reviewed_at") or "", reverse=True):
+        p = i.get("public") or {}
+        text = re.sub(r"\s+", " ", (p.get("review") or "")).strip()
+        first = ((i.get("guest") or {}).get("first_name") or "").split(",")[0].strip()
+        if p.get("rating") != 5 or not first or not 50 <= len(text) <= 130:
+            continue
+        out.append({"name": first, "when": (i.get("reviewed_at") or "")[:7], "text": text})
+        if len(out) == n:
+            break
+    return out
+
+
+@router.get("/site/api/reviews")
+async def reviews():
+    """Each home's rating and a few recent guest words, from the reviews Hospitable keeps."""
+    if _reviews["data"] and time.time() - _reviews["at"] < REVIEWS_FRESH:
+        return _reviews["data"]
+    with Session(engine) as db:
+        token = get_setting(db, "hospitable_token")
+    if not token:
+        return {}
+    data = {}
+    try:
+        async with Hospitable(token) as api:
+            for key, h in HOMES.items():
+                items = await api._all_pages(f"/properties/{h['id']}/reviews", [("include", "guest")])
+                rated = [r["public"]["rating"] for r in items if (r.get("public") or {}).get("rating")]
+                if rated:
+                    data[key] = {"count": len(rated), "average": round(sum(rated) / len(rated), 2), "quotes": _pick_quotes(items)}
+    except HospitableError as e:
+        log.warning("reviews: %s", e)
+        return _reviews["data"] or {}
+    _reviews.update(at=time.time(), data=data)
+    return data
 
 
 @router.get("/site/api/homes")
