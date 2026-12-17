@@ -11,8 +11,8 @@
 /* Hallmark · waive 77 · the reviews band holds one guest's words at section size beside both Airbnb ratings · a quote set large is the statement, and more quotes broke the screen word budget */
 /* Hallmark · dismissed 58 · 82 to 84 words where the reviews quote and the booking terms share a window, under the 95 limit */
 /* swap: Catalogue's grid of cards became the two homes as rows in the hero's glass, since two items make a thin grid */
-@import url("./tokens.css");
-@import url("./base.css");
+@import url("./tokens.css?v=20261218a");
+@import url("./base.css?v=20261218a");
 
 :root {
   --nav-h: 64px;
