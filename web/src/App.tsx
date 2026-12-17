@@ -13,6 +13,7 @@ import Contractors from './pages/Contractors'
 import Settings from './pages/Settings'
 import Reports from './pages/Reports'
 import Calendar from './pages/Calendar'
+import PastGuests from './pages/PastGuests'
 import Apps from './pages/Apps'
 import ConvictionApp from './conviction/ConvictionApp'
 
@@ -66,6 +67,7 @@ function SavannahApp({ name, onSignOut }: { name: string; onSignOut: () => void 
         <Route path="/guests" element={<Guests />} />
         <Route path="/guests/:id" element={<Guests />} />
         <Route path="/scheduled" element={<Navigate to="/settings/properties" replace />} />
+        <Route path="/past-guests" element={<PastGuests />} />
         <Route path="/calendar" element={<Calendar />} />
         <Route path="/books" element={<Books />} />
         <Route path="/books/setup" element={<BooksSetup />} />

@@ -231,8 +231,8 @@ button:active:not(:disabled), .btn:active, .app-open:active { transform: transla
     background: var(--surface);
   }
   .nav-sep { display: none; }
-  .nav ul { grid-template-columns: repeat(6, 1fr); gap: 0; }
-  .nav-link { flex-direction: column; gap: 2px; min-height: 56px; padding: 4px 0; justify-content: center; font-size: 12px; }
+  .nav ul { grid-template-columns: repeat(7, 1fr); gap: 0; }
+  .nav-link { flex-direction: column; gap: 2px; min-height: 56px; padding: 4px 0; justify-content: center; font-size: 12px; text-align: center; line-height: 1.15; }
   .nav-link.active { background: transparent; color: var(--acacia); }
   .page { padding: 20px 16px 104px; }
   .btn, .field input { min-height: 44px; }
@@ -675,7 +675,7 @@ a.app-card:hover { border-color: var(--line-strong); }
 /* ---------- Reports (phase 4) ---------- */
 :root { --chart-in: #18875A; --chart-out: #D08E0E; --grid: #E6E8E0; }
 @media (prefers-color-scheme: dark) { :root { --chart-in: #35A874; --chart-out: #C0820F; --grid: #26302B; } }
-@media (max-width: 760px) { .nav ul { grid-template-columns: repeat(6, 1fr); } }
+@media (max-width: 760px) { .nav ul { grid-template-columns: repeat(7, 1fr); } }
 
 .reports { display: grid; gap: 16px; max-width: 1100px; grid-template-columns: minmax(0, 1fr); }
 .report-switch { display: flex; gap: 8px; flex-wrap: wrap; }
@@ -1793,8 +1793,9 @@ a.app-card:hover { border-color: var(--line-strong); }
 .gb-contact .ibx-seg button:disabled { cursor: default; }
 .gb-filters button:focus-visible, .gb-row:focus-visible, .gb-contact .ibx-seg button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
-/* ---------- Past guests (Inbox → Past guests) ---------- */
-.pg { display: grid; gap: 12px; min-width: 0; }
+/* ---------- Past guests (its own page, left menu) ---------- */
+.pg { display: grid; gap: 12px; min-width: 0; max-width: 1100px; }
+.pg h1 { margin: 0 0 8px; }
 .pg-tools { flex-wrap: wrap; }
 .pg-table { width: 100%; border-collapse: separate; border-spacing: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
 .pg-table th, .pg-table td { text-align: left; vertical-align: top; padding: 12px 16px; border-bottom: 1px solid var(--line); }

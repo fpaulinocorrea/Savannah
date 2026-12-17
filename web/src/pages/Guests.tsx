@@ -6,7 +6,6 @@ import {
   type Channel, type ConvoAction, type SchedBrief, type SchedReady, type SchedStatus, type UpcomingMsg, type Conversation, type GuestsInfo, type InboxRow,
 } from '../api'
 import GuestBook from './GuestBook'
-import PastGuests from './PastGuests'
 
 // The Guests inbox: two views. Conversations (every guest chat, newest first) and Scheduled
 // (every message lined up to go out). On a computer the list and the open item sit side by
@@ -16,7 +15,6 @@ export default function Guests() {
   const [params] = useSearchParams()
   const scheduled = !id && params.get('view') === 'scheduled'
   const list = !id && params.get('view') === 'list'
-  const past = !id && params.get('view') === 'past'
   const openGuest = list ? Number(params.get('g')) || null : null
   const openMsg = scheduled ? params.get('msg') || '' : ''
   const [info, setInfo] = useState<GuestsInfo | null>(null)
@@ -58,13 +56,12 @@ export default function Guests() {
         <h1 className="display">Inbox</h1>
         {info.hospitable_connected && (
           <nav className="ibx-views" aria-label="Inbox views">
-            <Link to="/guests" aria-current={!scheduled && !list && !past ? 'page' : undefined}>
+            <Link to="/guests" aria-current={!scheduled && !list ? 'page' : undefined}>
               Conversations {waiting !== null && <span className={`ibx-n ${waiting > 0 ? 'is-due' : ''}`} title={`${waiting} need a reply`}>{waiting}</span>}
             </Link>
             <Link to="/guests?view=scheduled" aria-current={scheduled ? 'page' : undefined}>
               Scheduled {lined !== null && <span className="ibx-n" title={`${lined} lined up for the next 30 days`}>{lined}</span>}
             </Link>
-            <Link to="/guests?view=past" aria-current={past ? 'page' : undefined}>Past guests</Link>
             <Link to="/guests?view=list" aria-current={list ? 'page' : undefined}>Guest list</Link>
           </nav>
         )}
@@ -74,9 +71,7 @@ export default function Guests() {
       {!ready && <SetupSteps info={info} />}
       {info.hospitable_connected && <StatusStrip info={info} onChange={() => { loadInfo(); refreshList() }} />}
 
-      {info.hospitable_connected && (past ? (
-        <PastGuests />
-      ) : list ? (
+      {info.hospitable_connected && (list ? (
         <GuestBook openId={openGuest} />
       ) : scheduled ? (
         <ScheduledView openMsg={openMsg} onCount={setLined} />

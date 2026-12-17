@@ -4,7 +4,7 @@ import { Search } from 'lucide-react'
 import { api, ApiError, channelOf, platformName, timeAgo, type PastGuestList } from '../api'
 import { fullName } from './GuestBook'
 
-// Past guests: everyone who has stayed, when, and how many times. Inbox → Past guests.
+// Past guests: everyone who has stayed, when, and how many times. Its own item in the left menu.
 
 type Sort = 'recent' | 'times' | 'name'
 const SORTS: [Sort, string][] = [['recent', 'Most recent'], ['times', 'Most stays'], ['name', 'Name']]
@@ -50,7 +50,8 @@ export default function PastGuests() {
   const stays = all.reduce((n, g) => n + g.times, 0)
 
   return (
-    <section className="pg" aria-label="Past guests">
+    <section className="pg" aria-labelledby="pg-title">
+      <h1 id="pg-title" className="display">Past guests</h1>
       <div className="ibx-row pg-tools">
         <label className="search">
           <Search size={16} aria-hidden="true" />
