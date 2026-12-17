@@ -78,7 +78,7 @@ function Watchlist({ status, onStatus }: { status: NewsStatus; onStatus: (s: New
       <ul className="cv-watch-list">
         {watchOnly.map((x) => (
           <li key={x.ticker}>
-            <b>{x.ticker}</b>{x.watch_source === 'buffet' && <span className="muted small"> via Buffet</span>}
+            <Link to={`/conviction/stock/${encodeURIComponent(x.ticker)}`}><b>{x.ticker}</b></Link>{x.watch_source === 'buffet' && <span className="muted small"> via Buffet</span>}
             <button className="cv-icon-btn" aria-label={`Stop watching ${x.ticker}`} onClick={() => cv.unwatch(x.ticker).then(onStatus).catch(() => {})}><X size={14} aria-hidden="true" /></button>
           </li>
         ))}

@@ -1,6 +1,22 @@
 // Conviction (investments) API: /api/conviction/*
 import { request } from '../api'
 
+export type SearchHit = { ticker: string; name: string; kind: string; exchange: string; held_id: string | null; watch: boolean }
+export type StockProfile = {
+  ticker: string; name: string; kind: string; exchange: string; currency: string
+  price: number | null; previous_close: number | null; change_pct: number | null; market_cap: number | null
+  pe: number | null; forward_pe: number | null; eps: number | null; peg: number | null; price_to_book: number | null; beta: number | null
+  dividend_yield: number | null; dividend_rate: number | null; payout_ratio: number | null; five_year_avg_yield: number | null
+  ex_dividend: string | null; dividend_date: string | null; next_earnings: string | null
+  high_52w: number | null; low_52w: number | null; avg_50d: number | null; avg_200d: number | null
+  profit_margin: number | null; operating_margin: number | null; roe: number | null; revenue_growth: number | null; earnings_growth: number | null
+  debt_to_equity: number | null; free_cash_flow: number | null; revenue: number | null; total_cash: number | null; total_debt: number | null
+  expense_ratio: number | null; target_mean: number | null; analyst_rating: string
+  sector: string; industry: string; category: string; fund_family: string; country: string; employees: number | null; website: string; summary: string
+  prices: { date: string; price: number }[]; dividends_by_year: { year: number; per_share: number }[]
+  fundamentals: { fiscal_end: string; revenue: number | null; net_income: number | null; fcf: number | null; dividends_paid: number | null; shares: number | null }[]
+  held_id: string | null; watch: boolean; watch_source: string
+}
 export type CvSettings = {
   tax_pct: number; goal_kind: 'value' | 'income'; goal_value_cents: number; goal_income_cents: number
   monthly_topup_cents: number; div_growth_pct: number; price_growth_pct: number; reinvest: boolean
@@ -167,6 +183,8 @@ export const cv = {
   newsMarkers: (ticker: string) => request<{ markers: NewsMarker[] }>('GET', `/conviction/news/markers?ticker=${encodeURIComponent(ticker)}`),
   relabel: (id: number, body: { sentiment?: Sentiment; importance?: Importance }) => request<NewsItem>('PATCH', `/conviction/news/${id}`, body),
   watch: (ticker: string) => request<NewsStatus>('POST', '/conviction/news/watchlist', { ticker }),
+  search: (q: string) => request<{ results: SearchHit[] }>('GET', `/conviction/search?q=${encodeURIComponent(q)}`),
+  stock: (ticker: string) => request<StockProfile>('GET', `/conviction/stock/${encodeURIComponent(ticker)}`),
   unwatch: (ticker: string) => request<NewsStatus>('DELETE', `/conviction/news/watchlist/${encodeURIComponent(ticker)}`),
   newsSettings: () => request<{ finnhub_key: string; massive_key: string }>('GET', '/conviction/news/settings'),
   saveNewsSettings: (k: { finnhub_key?: string; massive_key?: string }) => request<{ finnhub_key: string; massive_key: string }>('PUT', '/conviction/news/settings', k),

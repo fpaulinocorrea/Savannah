@@ -19,6 +19,7 @@ import Decisions from './Decisions'
 import Principles from './Principles'
 import News from './News'
 import CvSettingsPage from './CvSettings'
+import Stock, { StockSearch } from './Stock'
 import './conviction.css'
 
 type Ctx = { status: CvStatus; account: string; refresh: () => void }
@@ -84,6 +85,7 @@ export default function ConvictionApp() {
         </Link>
         <ConvictionMark size={26} />
         <span className="topbar-name">Conviction</span>
+        {status && <StockSearch />}
         {status && (accounts.length > 0 || status.has_assets) && (
           <div className="cv-top-tools">
             <label className="cv-picker">
@@ -143,6 +145,7 @@ export default function ConvictionApp() {
               <Route path="goal" element={<Goal key={tick + account} />} />
               <Route path="rebalance" element={<Targets key={tick + account} />} />
               <Route path="dip" element={<Dip key={tick + account} />} />
+              <Route path="stock/:ticker" element={<Stock />} />
               <Route path="news" element={<News />} />
               <Route path="decisions" element={<Decisions key={tick} />} />
               <Route path="principles" element={<Principles />} />
