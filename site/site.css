@@ -142,6 +142,9 @@
 .legend__taken { background: repeating-linear-gradient(135deg, var(--hatch) 0 2px, transparent 2px 5px); box-shadow: inset 0 0 0 1px var(--hatch); }
 .night__day { display: grid; gap: var(--space-3xs); text-align: center; font-variant-numeric: tabular-nums; }
 .night__day b { color: var(--color-ink-2); font-weight: 500; }
+.night__min { display: block; min-height: 1.2em; color: var(--color-accent-2); font-style: normal; font-size: 0.625rem; }
+.legend [data-min-note] { color: var(--color-ink-2); }
+.legend [data-min-note] b { color: var(--color-accent-2); font-weight: 600; }
 .night__month { position: absolute; top: calc(-1 * var(--space-lg) + var(--space-2xs)); left: 2px; color: var(--color-ink-2); font-size: var(--text-xs); white-space: nowrap; pointer-events: none; }
 .night:hover .night__bar { background: var(--bar-free-hi); }
 .night:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; border-radius: 6px; }
