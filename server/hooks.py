@@ -86,6 +86,8 @@ async def _handle(action: str, data: dict) -> None:
         if action.startswith("reservation"):
             from . import calendar_api
             calendar_api.mark_stale()  # the Calendar tab gets the change next time it opens
+            from . import guestbook
+            guestbook.mark_stale()  # a new or changed booking reaches the guest list within minutes
             t = asyncio.create_task(_scheduled_soon())  # "after booking" / "reservation changed" messages without waiting
             _tasks.add(t)
             t.add_done_callback(_tasks.discard)

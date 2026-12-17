@@ -305,6 +305,8 @@ def _note(r: SiteRequest) -> str:
 
 def _land(r: SiteRequest, text: str = "") -> None:
     """Write or update the conversation in Guests, and suggest a reply when the guest wrote."""
+    from . import guestbook
+    guestbook.mark_stale()  # the guest list picks up the visitor within minutes
     convo = conversations.load(r.id)
     msgs = convo["messages"] if convo else []
     note = _note(r)

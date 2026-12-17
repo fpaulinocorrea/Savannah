@@ -28,6 +28,25 @@ export type Draft = {
   sent_at: string | null
 }
 
+export type BookGuest = {
+  id: number; first_name: string; last_name: string; email: string; phone: string; location: string; language: string; photo: string
+  platforms: string[]; first_stay: string; last_stay: string; stays: number; nights: number; cancelled: number
+  contact_ok: '' | 'yes' | 'no'; note: string
+}
+export type BookStay = {
+  reservation_id: string; property_name: string; platform: string; arrival: string; departure: string
+  nights: number; party: number; status: string; booked: boolean; booking_date: string
+}
+export type BookGuestFull = BookGuest & { history: BookStay[] }
+export type GuestBookList = {
+  guests: BookGuest[]; running: boolean; last_at: string | null; error: string
+  counts: { all: number; stayed: number; repeat: number; email: number; phone: number; contact_ok: number }
+}
+
+export type PastVisit = { arrival: string; departure: string; nights: number; party: number; property_name: string; platform: string; reservation_id: string }
+export type PastGuest = BookGuest & { visits: PastVisit[]; times: number; past_nights: number; upcoming: number }
+export type PastGuestList = { guests: PastGuest[]; last_at: string | null; running: boolean; error: string }
+
 export type GuestsInfo = {
   hospitable_connected: boolean
   claude_connected: boolean
@@ -344,6 +363,11 @@ export const api = {
   removeKey: (name: 'hospitable' | 'claude') => request('DELETE', `/connections/${name}`),
 
   guests: () => request<GuestsInfo>('GET', '/guests'),
+  guestBook: () => request<GuestBookList>('GET', '/guestbook'),
+  pastGuests: () => request<PastGuestList>('GET', '/guestbook/past'),
+  guestBookOne: (id: number) => request<BookGuestFull>('GET', `/guestbook/${id}`),
+  guestBookEdit: (id: number, change: { contact_ok?: string; note?: string }) => request<BookGuest>('PATCH', `/guestbook/${id}`, change),
+  guestBookRefresh: () => request<{ ok: boolean; error?: string }>('POST', '/guestbook/refresh'),
   checkNow: () => request('POST', '/guests/check'),
   learn: () => request('POST', '/guests/learn'),
   inbox: (view: 'inbox' | 'archived', q = '', offset = 0, channel: Channel | '' = '', early = false) =>
