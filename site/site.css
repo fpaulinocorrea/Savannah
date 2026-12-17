@@ -19,8 +19,8 @@
   --hatch: color-mix(in oklab, var(--color-light) 22%, transparent);
   --row-on: color-mix(in oklab, var(--color-light) 7%, transparent);
   --row-hover: color-mix(in oklab, var(--color-light) 4%, transparent);
-  --bar-free: color-mix(in oklab, var(--color-accent) 34%, transparent);
-  --bar-free-hi: color-mix(in oklab, var(--color-accent) 58%, transparent);
+  --bar-free: color-mix(in oklab, var(--color-success) 80%, transparent);
+  --bar-free-hi: var(--color-success);
   --scrim-fog: color-mix(in oklab, var(--color-shade) 62%, transparent);
   --strip-h: 120px;
   --color-error-ink: oklch(50% 0.17 27);
@@ -134,6 +134,12 @@
 .night.is-in .night__price, .night:hover .night__price { color: var(--color-ink); }
 .night.is-out .night__price { color: var(--color-accent); font-weight: 600; }
 .night__bar { display: block; flex: none; width: 24px; height: var(--h, 50%); border-radius: 6px 6px 3px 3px; background: var(--bar-free); transform-origin: bottom; transition: background-color var(--dur-short) var(--ease-out), transform var(--dur-long) var(--ease-out); }
+.legend { display: flex; flex-wrap: wrap; gap: var(--space-2xs) var(--space-md); margin: var(--space-xs) 0 0; padding: 0; list-style: none; color: var(--color-muted); font-size: var(--text-xs); }
+.legend li { display: inline-flex; align-items: center; gap: var(--space-2xs); }
+.legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; }
+.legend__open { background: var(--bar-free); }
+.legend__yours { background: var(--color-accent); }
+.legend__taken { background: repeating-linear-gradient(135deg, var(--hatch) 0 2px, transparent 2px 5px); box-shadow: inset 0 0 0 1px var(--hatch); }
 .night__day { display: grid; gap: var(--space-3xs); text-align: center; font-variant-numeric: tabular-nums; }
 .night__day b { color: var(--color-ink-2); font-weight: 500; }
 .night__month { position: absolute; top: calc(-1 * var(--space-lg) + var(--space-2xs)); left: 2px; color: var(--color-ink-2); font-size: var(--text-xs); white-space: nowrap; pointer-events: none; }
