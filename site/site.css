@@ -11,8 +11,8 @@
 /* Hallmark · waive 77 · the reviews band holds one guest's words at section size beside both Airbnb ratings · a quote set large is the statement, and more quotes broke the screen word budget */
 /* Hallmark · dismissed 58 · 82 to 84 words where the reviews quote and the booking terms share a window, under the 95 limit */
 /* swap: Catalogue's grid of cards became the two homes as rows in the hero's glass, since two items make a thin grid */
-@import url("./tokens.css?v=20261218a");
-@import url("./base.css?v=20261218a");
+@import url("./tokens.css?v=20261218b");
+@import url("./base.css?v=20261218b");
 
 :root {
   --nav-h: 64px;
@@ -125,7 +125,7 @@
 .nights__hint { min-height: 1lh; color: var(--color-ink-2); font-size: var(--text-sm); }
 .nights__arrows { display: flex; gap: var(--space-2xs); flex: none; }
 .nights__hint.is-warn { color: var(--color-accent-2); }
-.nights__strip { position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: 36px; gap: var(--space-3xs); align-items: end; height: calc(var(--strip-h) + 66px); padding: var(--space-lg) var(--space-2xs) var(--space-2xs); overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity; border-radius: var(--radius-inner); background: color-mix(in oklab, var(--color-light) 4%, transparent); scrollbar-width: thin; scrollbar-color: var(--color-rule) transparent; }
+.nights__strip { position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: 36px; gap: var(--space-3xs); align-items: end; height: calc(var(--strip-h) + 66px); padding: var(--space-lg) var(--space-2xs) var(--space-2xs); overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; touch-action: pan-x; scroll-snap-type: x proximity; border-radius: var(--radius-inner); background: color-mix(in oklab, var(--color-light) 4%, transparent); scrollbar-width: thin; scrollbar-color: var(--color-rule) transparent; }
 .nights__strip:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 .nights__noscript { grid-column: 1 / -1; align-self: center; width: 28ch; color: var(--color-ink-2); font-size: var(--text-sm); }
 .night { position: relative; display: grid; grid-template-rows: var(--strip-h) auto; align-items: end; justify-items: center; gap: var(--space-2xs); width: 36px; padding: 0; border: 0; background: none; color: var(--color-muted); font: 500 0.6875rem/1 var(--font-body); cursor: pointer; scroll-snap-align: start; }

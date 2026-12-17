@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Wix+Madefor+Display:wght@400;500;600&family=Wix+Madefor+Text:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="preload" as="image" href="photos/red-rocks-1400.jpg" imagesrcset="photos/red-rocks-800.jpg 800w, photos/red-rocks-1400.jpg 1400w, photos/red-rocks-2400.jpg 2400w" imagesizes="100vw">
-<link rel="stylesheet" href="site.css?v=20261218a">
+<link rel="stylesheet" href="site.css?v=20261218b">
 <script>document.documentElement.classList.add('js');</script>
 </head>
 <body>
@@ -113,26 +113,26 @@
         <h2 id="craftsman-title">The Craftsman House</h2>
         <p class="lead tour__lead">Room for eight, a backyard, and a porch swing facing the sunset.</p>
         <div class="tour__list" role="tablist" aria-label="Rooms in the Craftsman House" data-tour>
-          <button type="button" role="tab" id="ct1" aria-controls="cp1" aria-selected="true">The living room<span class="tour__line">A 55 inch 4K TV, lamps low, rugs deep.</span></button>
-          <button type="button" role="tab" id="ct2" aria-controls="cp2" aria-selected="false" tabindex="-1">The kitchen and table<span class="tour__line">New appliances, a gas stove and an air fryer.</span></button>
-          <button type="button" role="tab" id="ct3" aria-controls="cp3" aria-selected="false" tabindex="-1">The porch swing<span class="tour__line">West facing, for the last of the light.</span></button>
-          <button type="button" role="tab" id="ct4" aria-controls="cp4" aria-selected="false" tabindex="-1">Four bedrooms<span class="tour__line">A king, a full and two queens. Two full baths.</span></button>
+          <button type="button" role="tab" id="ct1" aria-controls="cp1" aria-selected="true">The dining room<span class="tour__line">The table and kitchen, with new appliances, a gas stove and an air fryer.</span></button>
+          <button type="button" role="tab" id="ct2" aria-controls="cp2" aria-selected="false" tabindex="-1">The porch swing<span class="tour__line">West facing, for the last of the light.</span></button>
+          <button type="button" role="tab" id="ct3" aria-controls="cp3" aria-selected="false" tabindex="-1">The bedrooms<span class="tour__line">A king, a full and two queens. Two full baths.</span></button>
+          <button type="button" role="tab" id="ct4" aria-controls="cp4" aria-selected="false" tabindex="-1">The desk<span class="tour__line">A desk by the window, with fast wifi and shelves of books.</span></button>
         </div>
-        <p class="tour__has">Central air, fast wifi, a desk, washer and dryer, a basement kitchenette, and a driveway for three cars.</p>
+        <p class="tour__has">Central air, a 55 inch 4K TV in the living room, washer and dryer, a basement kitchenette, and a driveway for three cars.</p>
       </div>
       <div class="tour__side">
         <div class="tour__pane" data-pane>
-          <figure role="tabpanel" id="cp1" aria-labelledby="ct1" class="tour__img is-on" data-slot="craftsman-living" data-alt="The living room">
-            <img src="photos/craftsman-living-1440.jpg" srcset="photos/craftsman-living-800.jpg 800w, photos/craftsman-living-1440.jpg 1440w" sizes="(min-width: 60rem) 55vw, 100vw" width="1280" height="960" alt="The Craftsman House living room, a red autumn painting on the TV, warm lamps and a deep rug" loading="lazy">
-          </figure>
-          <figure role="tabpanel" id="cp2" aria-labelledby="ct2" class="tour__img" data-slot="craftsman-dining" data-alt="The dining table">
+          <figure role="tabpanel" id="cp1" aria-labelledby="ct1" class="tour__img is-on" data-slot="craftsman-dining" data-alt="The dining room">
             <img src="photos/craftsman-dining-1440.jpg" srcset="photos/craftsman-dining-800.jpg 800w, photos/craftsman-dining-1440.jpg 1440w" sizes="(min-width: 60rem) 55vw, 100vw" width="1440" height="960" alt="The dining table set under a ceiling fan, a navy wall behind" loading="lazy">
           </figure>
-          <figure role="tabpanel" id="cp3" aria-labelledby="ct3" class="tour__img" data-slot="craftsman-porch" data-alt="The porch swing">
+          <figure role="tabpanel" id="cp2" aria-labelledby="ct2" class="tour__img" data-slot="craftsman-porch" data-alt="The porch swing">
             <img src="photos/craftsman-porch-1440.jpg" srcset="photos/craftsman-porch-800.jpg 800w, photos/craftsman-porch-1440.jpg 1440w" sizes="(min-width: 60rem) 55vw, 100vw" width="1280" height="960" alt="The front porch swing with yellow cushions, looking out over the street" loading="lazy">
           </figure>
-          <figure role="tabpanel" id="cp4" aria-labelledby="ct4" class="tour__img" data-slot="craftsman-bedroom" data-alt="A bedroom">
+          <figure role="tabpanel" id="cp3" aria-labelledby="ct3" class="tour__img" data-slot="craftsman-bedroom" data-alt="The bedrooms">
             <img src="photos/craftsman-bedroom-1440.jpg" srcset="photos/craftsman-bedroom-800.jpg 800w, photos/craftsman-bedroom-1440.jpg 1440w" sizes="(min-width: 60rem) 55vw, 100vw" width="1280" height="960" alt="A bedroom with a queen bed, rust and cream bedding and a ceiling fan" loading="lazy">
+          </figure>
+          <figure role="tabpanel" id="cp4" aria-labelledby="ct4" class="tour__img" data-slot="craftsman-desk" data-alt="The desk">
+            <img src="photos/craftsman-desk-1440.jpg" srcset="photos/craftsman-desk-800.jpg 800w, photos/craftsman-desk-1440.jpg 1440w" sizes="(min-width: 60rem) 55vw, 100vw" width="1280" height="960" alt="A wood desk with a lamp by the window, beside a tall bookcase" loading="lazy">
           </figure>
         </div>
         <button type="button" class="btn btn--ghost" data-gallery="craftsman">See all 18 photos</button>
@@ -313,6 +313,6 @@
 
 <script>window.hallmarkSlots = (m) => { for (const [k, v] of Object.entries(m)) { const s = document.querySelector(`[data-slot="${k}"]`); if (!s) continue; const im = new Image(); im.src = typeof v === 'string' ? v : v.src; im.alt = (typeof v === 'object' && v.alt) || s.dataset.alt || ''; s.querySelectorAll(':scope > img').forEach((o) => o.remove()); s.prepend(im); } };
 document.querySelectorAll('[data-slot] img').forEach((i) => { if (i.complete && !i.naturalWidth) i.remove(); else i.addEventListener('error', () => i.remove(), { once: true }); });</script>
-<script src="site.js?v=20261218a" defer></script>
+<script src="site.js?v=20261218b" defer></script>
 </body>
 </html>
