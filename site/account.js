@@ -470,6 +470,7 @@
     let top = '';
     if (q.get('connected') === 'google') top = notice('Google is connected. You can sign in with it now.');
     if (q.get('error') === 'google-taken') top = notice('That Google account is already used by another account here.', true);
+    if (q.get('error') === 'verify-first') top = notice('Confirm your email first, then connect Google.', true);
     view.innerHTML = `${top}<div class="p-head"><h1>Your details</h1><p class="p-lead">How Felipe reaches you, and how you sign in.</p></div>
       <section class="section" aria-labelledby="d-title"><h2 id="d-title">You</h2>
         <form class="p-form" data-details novalidate>

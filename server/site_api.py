@@ -311,6 +311,19 @@ def _base_url(request: Request) -> str:
     return f"{proto}://{host}/site/"
 
 
+def email_root(request: Request) -> str:
+    """Where links in emails point. Only the address saved in Settings, never what a request claims to be,
+    so nobody can get a reset link that leads to their own site. Before an address is saved, links work
+    only for someone on this machine."""
+    host = site_host()
+    if host:
+        return f"https://{host}/"
+    raw = request.headers.get("host") or ""
+    if raw.rsplit(":", 1)[0] in ("localhost", "127.0.0.1", "[::1]"):
+        return f"http://{raw}/site/"
+    raise HTTPException(503, "The website's address isn't saved yet.")
+
+
 # ---------- landing in Savannah ----------
 
 

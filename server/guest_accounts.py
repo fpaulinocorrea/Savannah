@@ -121,9 +121,11 @@ def _password(raw: str) -> str:
 
 def same_site(request: Request) -> None:
     """Only the website's own pages may change things (a simple, strict CSRF guard)."""
-    origin = request.headers.get("origin") or ""
-    host = request.headers.get("x-forwarded-host") or request.headers.get("host") or ""
-    if not origin or origin.split("://", 1)[-1].rstrip("/") != host:
+    from .site_api import site_host
+    origin = (request.headers.get("origin") or "").split("://", 1)[-1].rstrip("/").lower()
+    # The browser sets Origin and Host itself; X-Forwarded-Host is anyone's to send, so it never counts here.
+    allowed = {(request.headers.get("host") or "").lower(), site_host().lower()} - {""}
+    if not origin or origin not in allowed:
         raise HTTPException(403, "Open the website and try again.")
 
 
@@ -264,8 +266,8 @@ def _use_code(db: Session, purpose: str, *, link: str = "", acct: GuestAccount |
 
 
 def _site_link(request: Request, path: str) -> str:
-    from .site_api import _base_url
-    return _base_url(request) + path
+    from .site_api import email_root
+    return email_root(request) + path
 
 
 async def _send(to: str, subject: str, lead: str, link: str, button: str, greeting: str = "Hi,", quote: list[str] | None = None) -> None:
@@ -288,7 +290,8 @@ async def send_verify(request: Request, acct: GuestAccount, email: str = "", pur
         acct = db.get(GuestAccount, acct.id)
         to, first = email or acct.email, acct.first_name
         code, link = _new_code(db, acct, purpose, to)
-    await _send(to, f"Your code: {code}", f"Your code is {code}. Type it on the page, or use the button. It works for {CODE_MINUTES} minutes.",
+    await _send(to, f"Your code: {code}", f"Your code is {code}. Type it on the page, or use the button. It works for {CODE_MINUTES} minutes."
+                + (" If you didn't make an account, ignore this and nothing happens." if purpose == "verify" else ""),
                 _site_link(request, f"account?verify={link}" if purpose == "verify" else f"account/profile?add={link}"),
                 "Confirm my email", greeting=f"Hi {first}," if first else "Hi,")
 
@@ -432,11 +435,19 @@ def verify(body: VerifyBody, request: Request, response: Response, db: Session =
     acct = db.get(GuestAccount, row.account_id)
     if not acct or acct.deleted_at:
         raise HTTPException(422, "That link has expired. Send a new one.")
-    if row.email == acct.email:
-        acct.email_verified_at = acct.email_verified_at or utcnow()
+    same_browser = bool(me and me.id == acct.id)
+    if row.email == acct.email and not acct.email_verified_at:
+        # The first proof of the email. Someone could have signed up with your address before you: a Google
+        # link made then goes, and every device signed in before now is signed out. (The password stays: the
+        # email asked you to ignore it if you didn't make the account, and the usual case is signing up on a
+        # laptop and confirming on a phone.)
+        acct.email_verified_at = utcnow()
+        acct.google_sub = None
         db.add(acct)
         db.commit()
-    if not me or me.id != acct.id:
+        end_all_sessions(db, acct.id)
+        start_session(db, request, response, acct)
+    elif not same_browser:
         start_session(db, request, response, acct)  # the link proves the email, so it signs in on this device too
     linked = link_stays(db, acct)
     return {**public(db, acct), "linked": linked}
@@ -488,7 +499,9 @@ def reset(body: ResetBody, request: Request, response: Response, db: Session = D
     if not acct or acct.deleted_at:
         raise HTTPException(422, "That link has expired. Ask for a new one.")
     acct.password_hash = hash_password(password)
-    acct.email_verified_at = acct.email_verified_at or utcnow()  # the link proves the email
+    if not acct.email_verified_at:  # the link proves the email; a Google link made before that can't be trusted
+        acct.email_verified_at = utcnow()
+        acct.google_sub = None
     db.add(acct)
     db.commit()
     end_all_sessions(db, acct.id)

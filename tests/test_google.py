@@ -112,3 +112,12 @@ def test_hidden_until_set_up(client):
     finally:
         with Session(engine) as db:
             set_setting(db, "google_client_secret", "GOCSPX-fakefakefakefake")
+
+
+def test_connect_needs_a_confirmed_email(client):
+    signup(client, email="ana@example.com", verify=False)
+    state, nonce, challenge = _start(client, "/site/auth/google/start?connect=1")
+    code = fakes.make_google_code(CLIENT, nonce, "stranger@gmail.example", challenge=challenge)
+    r = client.get(f"/site/auth/google/callback?state={state}&code={code}", follow_redirects=False)
+    assert "error=verify-first" in r.headers["location"]
+    assert client.get("/site/api/me").json()["google"] is False

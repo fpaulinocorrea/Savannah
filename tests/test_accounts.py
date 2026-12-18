@@ -112,3 +112,60 @@ def test_delete_account_erases_details_and_signs_out(client):
     client.cookies.clear()
     r = client.post("/site/api/auth/signin", json={"email": "ana@example.com", "password": "correct horse battery"})
     assert r.status_code == 401
+
+
+def test_emailed_links_ignore_the_host_the_request_claims(client):
+    signup(client)
+    client.cookies.clear()
+    # a script can send any Host-like header it wants; the reset link must still point at the saved address
+    r = client.post("/site/api/auth/forgot", json={"email": "ana@example.com"},
+                    headers={"X-Forwarded-Host": "evil.example", "Origin": "http://testserver"})
+    assert r.status_code == 200
+    text = mails("ana@example.com")[-1]["text"]
+    assert "https://stay.test/signin?reset=" in text and "evil.example" not in text
+
+
+def test_forwarded_host_doesnt_pass_the_origin_check(client):
+    r = client.post("/site/api/auth/forgot", json={"email": "ana@example.com"},
+                    headers={"X-Forwarded-Host": "evil.example", "Origin": "https://evil.example"})
+    assert r.status_code == 403
+    r = client.post("/site/api/auth/forgot", json={"email": "ana@example.com"}, headers={"Origin": "https://stay.test"})
+    assert r.status_code == 200  # the saved address is the site's own
+
+
+def test_confirming_the_email_signs_out_whoever_signed_up_first(client):
+    from sqlmodel import Session, select
+
+    from server.db import engine
+    from server.guest_accounts import GuestAccount
+    signup(client, verify=False)  # a stranger signs up with Ana's address
+    strangers = client.cookies.get("sp_guest")
+    with Session(engine) as db:  # and somehow left a Google link on it (older accounts, say)
+        a = db.exec(select(GuestAccount).where(GuestAccount.email == "ana@example.com")).one()
+        a.google_sub = "stranger-sub"
+        db.add(a)
+        db.commit()
+    link = last_link("ana@example.com", "verify")
+    client.cookies.clear()
+    assert client.post("/site/api/auth/verify", json={"link": link}).json()["google"] is False
+    client.cookies.clear()
+    client.cookies.set("sp_guest", strangers)
+    assert client.get("/site/api/me").json()["signed_in"] is False
+
+
+def test_reset_drops_a_google_link_made_before_the_email_was_proved(client):
+    from sqlmodel import Session, select
+
+    from server.db import engine
+    from server.guest_accounts import GuestAccount
+    signup(client, verify=False)
+    with Session(engine) as db:
+        a = db.exec(select(GuestAccount).where(GuestAccount.email == "ana@example.com")).one()
+        a.google_sub = "stranger-sub"
+        db.add(a)
+        db.commit()
+    client.cookies.clear()
+    client.post("/site/api/auth/forgot", json={"email": "ana@example.com"})
+    link = last_link("ana@example.com", "reset")
+    me = client.post("/site/api/auth/reset", json={"link": link, "password": "a brand new password"}).json()
+    assert me["verified"] and me["google"] is False

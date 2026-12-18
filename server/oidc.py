@@ -142,6 +142,8 @@ async def google_callback(request: Request, state: str = "", code: str = "", err
         me = ga.current(db, request)
         owner = db.exec(select(ga.GuestAccount).where(ga.GuestAccount.google_sub == sub)).first()
         if pending["connect"] and me:
+            if not me.email_verified_at:  # prove the email first, or a stranger's Google could sit on your account
+                return _back(request, "account/profile?error=verify-first")
             if owner and owner.id != me.id:
                 return _back(request, "account/profile?error=google-taken")
             me = db.get(ga.GuestAccount, me.id)
