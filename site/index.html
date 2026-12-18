@@ -230,6 +230,7 @@
               <div class="field"><label for="a-last">Last name</label><input id="a-last" name="last_name" autocomplete="family-name" required aria-describedby="a-last-err"><p class="field__err" id="a-last-err"></p></div>
             </div>
             <div class="field"><label for="a-phone">Phone</label><input id="a-phone" name="phone" type="tel" autocomplete="tel" inputmode="tel" placeholder="303 555 0142" required aria-describedby="a-phone-err"><p class="field__err" id="a-phone-err"></p></div>
+            <div class="field"><label for="a-email">Email</label><input id="a-email" name="email" type="email" autocomplete="email" inputmode="email" placeholder="you@example.com" required aria-describedby="a-email-err"><p class="field__err" id="a-email-err"></p></div>
             <div class="field"><label for="a-text">Your message</label><textarea id="a-text" name="text" rows="4" required aria-describedby="a-text-err"></textarea><p class="field__err" id="a-text-err"></p></div>
             <div class="trap" aria-hidden="true"><label for="a-co">Company</label><input id="a-co" name="company" tabindex="-1" autocomplete="off"></div>
             <div class="form__end">
@@ -240,7 +241,7 @@
           <div class="sent" data-sent hidden tabindex="-1">
             <svg class="sent__icon" viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
             <p class="sent__title">Sent to Felipe.</p>
-            <p class="sent__line">His reply shows on your private page. Keep the link.</p>
+            <p class="sent__line">His reply shows on your private page. We emailed you the link, and we’ll email you again when he answers.</p>
             <a class="btn" data-sent-link href="#">Open your page</a>
           </div>
         </form>
@@ -297,6 +298,7 @@
         <div class="field"><label for="b-last">Last name</label><input id="b-last" name="last_name" autocomplete="family-name" required aria-describedby="b-last-err"><p class="field__err" id="b-last-err"></p></div>
       </div>
       <div class="field"><label for="b-phone">Phone</label><input id="b-phone" name="phone" type="tel" autocomplete="tel" inputmode="tel" placeholder="303 555 0142" required aria-describedby="b-phone-err"><p class="field__err" id="b-phone-err"></p></div>
+      <div class="field"><label for="b-email">Email</label><input id="b-email" name="email" type="email" autocomplete="email" inputmode="email" placeholder="you@example.com" required aria-describedby="b-email-err"><p class="field__err" id="b-email-err"></p></div>
       <div class="field"><label for="b-note">A note for Felipe <span class="opt">(optional)</span></label><textarea id="b-note" name="note" rows="2"></textarea></div>
       <div class="trap" aria-hidden="true"><label for="b-co">Company</label><input id="b-co" name="company" tabindex="-1" autocomplete="off"></div>
       <button class="btn btn--wide" type="submit" data-b-pay disabled>Continue to payment</button>
@@ -313,6 +315,6 @@
 
 <script>window.hallmarkSlots = (m) => { for (const [k, v] of Object.entries(m)) { const s = document.querySelector(`[data-slot="${k}"]`); if (!s) continue; const im = new Image(); im.src = typeof v === 'string' ? v : v.src; im.alt = (typeof v === 'object' && v.alt) || s.dataset.alt || ''; s.querySelectorAll(':scope > img').forEach((o) => o.remove()); s.prepend(im); } };
 document.querySelectorAll('[data-slot] img').forEach((i) => { if (i.complete && !i.naturalWidth) i.remove(); else i.addEventListener('error', () => i.remove(), { once: true }); });</script>
-<script src="site.js?v=20261218b" defer></script>
+<script src="site.js?v=20261218d" defer></script>
 </body>
 </html>

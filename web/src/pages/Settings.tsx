@@ -220,12 +220,15 @@ function WebsiteSettings() {
   const [tax, setTax] = useState('')
   const [fees, setFees] = useState<Record<string, string>>({})
   const [stripeKey, setStripeKey] = useState('')
+  const [resendKey, setResendKey] = useState('')
+  const [mailFrom, setMailFrom] = useState('')
+  const [testTo, setTestTo] = useState('')
   const [vrbo, setVrbo] = useState<Record<string, { rating: string; count: string }>>({})
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
   const [busy, setBusy] = useState(false)
 
   const fill = (x: SiteInfo) => {
-    setInfo(x); setHost(x.host); setBrand(x.brand); setTax(String(x.tax_percent))
+    setInfo(x); setHost(x.host); setBrand(x.brand); setTax(String(x.tax_percent)); setMailFrom(x.mail_from)
     setFees(Object.fromEntries(Object.entries(x.cleaning_cents).map(([k, v]) => [k, dollars(v)])))
     setVrbo(Object.fromEntries(Object.entries(x.vrbo).map(([k, v]) => [k, { rating: String(v.rating), count: String(v.count) }])))
   }
@@ -236,13 +239,14 @@ function WebsiteSettings() {
     setBusy(true); setMsg(null)
     try {
       const body: Parameters<typeof api.saveSite>[0] = {
-        host, brand, tax_percent: Number(tax),
+        host, brand, tax_percent: Number(tax), mail_from: mailFrom,
         cleaning_cents: Object.fromEntries(Object.entries(fees).map(([k, v]) => [k, Math.round(Number(v) * 100)])),
         vrbo: Object.fromEntries(Object.entries(vrbo).map(([k, v]) => [k, { rating: Number(v.rating), count: Number(v.count) }])),
       }
       if (stripeKey.trim()) body.stripe_key = stripeKey.trim()
+      if (resendKey.trim()) body.resend_key = resendKey.trim()
       fill(await api.saveSite(body))
-      setStripeKey('')
+      setStripeKey(''); setResendKey('')
       setMsg({ ok: true, text: 'Saved.' })
     } catch (err) {
       setMsg({ ok: false, text: (err as ApiError).message })
@@ -256,12 +260,23 @@ function WebsiteSettings() {
     setBusy(false)
   }
 
+  async function testEmail() {
+    setBusy(true); setMsg(null)
+    try {
+      await api.testSiteEmail(testTo.trim())
+      setMsg({ ok: true, text: `Test sent to ${testTo.trim()}. Check that it arrived, and not in spam.` })
+    } catch (err) {
+      setMsg({ ok: false, text: (err as ApiError).message })
+    }
+    setBusy(false)
+  }
+
   if (!info) return null
   const local = `${location.protocol}//${location.host}/site/`
   return (
     <section className="panel">
       <h2><Globe size={20} aria-hidden="true" /> Website</h2>
-      <p>Your booking site. Questions and bookings from it arrive in Guests, marked Website. Your replies show on the guest's private page, and Text opens a text to their phone.</p>
+      <p>Your booking site. Questions and bookings from it arrive in Guests, marked Website. Your replies show on the guest's private page, and the guest gets an email with your reply and the link a minute later. Text opens a text to their phone.</p>
       <p className="small"><a href={local} target="_blank" rel="noreferrer">Open the website</a>{info.host && <>, live at <a href={`https://${info.host}/`} target="_blank" rel="noreferrer">{info.host}</a></>}</p>
       <form className="site-form" onSubmit={save} noValidate>
         <label className="field">
@@ -301,6 +316,24 @@ function WebsiteSettings() {
           <input type="password" autoComplete="off" value={stripeKey} onChange={(e) => setStripeKey(e.target.value)} placeholder={info.stripe ? 'Saved. Paste a new one to replace it.' : 'sk_live_...'} />
           <span className="muted small">{info.stripe ? 'Guests pay by card when they book.' : 'Without it, guests send a booking request and nothing is charged.'}</span>
         </label>
+        <label className="field">
+          <span>Resend API key {info.email && <span className="chip chip-good">Saved</span>}</span>
+          <input type="password" autoComplete="off" value={resendKey} onChange={(e) => setResendKey(e.target.value)} placeholder={info.email ? 'Saved. Paste a new one to replace it.' : 're_...'} />
+          <span className="muted small">From resend.com, after you verify your domain there. {info.email ? 'Guests get an email when you reply.' : 'Without it, guests only see replies if they open their page.'}</span>
+        </label>
+        <label className="field">
+          <span>Emails come from</span>
+          <input value={mailFrom} onChange={(e) => setMailFrom(e.target.value)} placeholder={`Felipe <felipe@${info.host || 'yourdomain.com'}>`} />
+        </label>
+        {info.email && info.mail_from && (
+          <div className="field">
+            <span>Send a test email</span>
+            <div className="site-vrbo">
+              <input type="email" aria-label="Send the test to" value={testTo} onChange={(e) => setTestTo(e.target.value)} placeholder="you@example.com" />
+              <button type="button" className="btn" disabled={busy || !testTo.trim()} onClick={testEmail}>Send test</button>
+            </div>
+          </div>
+        )}
         {msg && <p className={msg.ok ? 'success' : 'error'} role="status">{msg.text}</p>}
         <div className="row-actions">
           <button className="btn" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
@@ -314,7 +347,7 @@ function WebsiteSettings() {
               <strong>{r.name}</strong>{' '}
               <span className="muted small">
                 {r.kind === 'booking' ? `${r.home}, ${r.arrival} to ${r.departure}, $${dollars(r.amount_cents)}, ${r.status}` : 'question'}
-                {r.status === 'paid' && r.blocked !== 'ok' ? `. Nights not closed in Hospitable: ${r.blocked}` : ''}
+                {(r.status === 'paid' || r.status === 'confirmed') && (r.blocked === 'reserved' ? `. In Hospitable as ${r.hospitable_code || 'a manual reservation'}` : r.blocked === 'ok' ? '. Nights blocked in Hospitable, but no reservation (no door code)' : `. Not in Hospitable: ${r.blocked}`)}
               </span>
             </li>
           ))}

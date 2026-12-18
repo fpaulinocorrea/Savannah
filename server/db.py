@@ -92,6 +92,8 @@ def _add_missing_columns() -> None:
         "rule": [("split_json", "VARCHAR DEFAULT ''"), ("mode", "VARCHAR DEFAULT 'auto'")],
         "bankaccount": [("ignored", "BOOLEAN DEFAULT 0"), ("full_history", "BOOLEAN DEFAULT 0")],
         "invaccount": [("institution", "VARCHAR DEFAULT ''")],
+        "siterequest": [("email", "VARCHAR DEFAULT ''"), ("hospitable_id", "VARCHAR DEFAULT ''"),
+                        ("hospitable_code", "VARCHAR DEFAULT ''")],
     }
     from .scheduled import NEW_COLUMNS
 

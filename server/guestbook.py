@@ -260,11 +260,14 @@ async def refresh() -> dict:
                 phone = clean_phone(q.phone)
                 if not phone and not q.first_name:
                     continue
-                person = m.person(phone=phone, email="", hid="", first=q.first_name, last=q.last_name, platform="website")
+                person = m.person(phone=phone, email=(q.email or "").lower(), hid="", first=q.first_name, last=q.last_name,
+                                  platform="website")
+                if q.hospitable_id:
+                    continue  # the stay itself is the Hospitable reservation, counted above
                 status = q.status if q.kind == "booking" else "message"
                 _stay(db, q.id, person.id, property_name=q.home, platform="website", arrival=q.arrival,
                       departure=q.departure, nights=_nights(q.arrival, q.departure), party=q.guests,
-                      status=status, booked=q.kind == "booking" and q.status == "paid",
+                      status=status, booked=q.kind == "booking" and q.status in ("paid", "confirmed"),
                       booking_date=q.created_at.date().isoformat())
 
             _totals(db)

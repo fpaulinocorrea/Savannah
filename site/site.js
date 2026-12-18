@@ -307,7 +307,7 @@
     el.setAttribute('aria-invalid', msg ? 'true' : 'false');
     if (err) err.textContent = msg || '';
   }
-  const EMPTY = { first_name: 'Add your first name.', last_name: 'Add your last name.', phone: 'Add a phone number Felipe can text.', text: 'Write your message.' };
+  const EMPTY = { first_name: 'Add your first name.', last_name: 'Add your last name.', phone: 'Add a phone number Felipe can text.', email: 'Add your email so we can tell you when Felipe replies.', text: 'Write your message.' };
   function check(form) {
     let bad = null;
     $$('input[required], textarea[required]', form).forEach((el) => {
@@ -315,6 +315,7 @@
       let msg = '';
       if (!v) msg = EMPTY[el.name] || 'Fill this in.';
       else if (el.type === 'tel' && v.replace(/\D/g, '').length < 10) msg = 'That number looks short. Include the area code.';
+      else if (el.type === 'email' && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)) msg = 'Check your email address.';
       fieldError(el, msg);
       if (msg && !bad) bad = el;
     });
@@ -384,11 +385,12 @@
     try {
       const r = await api('book', {
         home: state.home, arrival: state.inDay, departure: state.outDay, guests: Number($('[data-b-guests]').value),
-        first_name: f.get('first_name'), last_name: f.get('last_name'), phone: f.get('phone'), note: f.get('note'), company: f.get('company'),
+        first_name: f.get('first_name'), last_name: f.get('last_name'), phone: f.get('phone'), email: f.get('email'), note: f.get('note'), company: f.get('company'),
       });
       window.location.href = r.pay_url || r.link;
     } catch (err) {
-      serverError(err, $('#b-phone'), help);
+      if (/email/i.test(err.message)) { fieldError($('#b-email'), err.message); $('#b-email').focus(); help.textContent = ''; }
+      else serverError(err, $('#b-phone'), help);
       pay.removeAttribute('aria-busy');
       pay.disabled = false;
     }
@@ -415,7 +417,8 @@
       sent.hidden = false;
       sent.focus();
     } catch (err) {
-      serverError(err, $('#a-phone'), help);
+      if (/email/i.test(err.message)) { fieldError($('#a-email'), err.message); $('#a-email').focus(); help.textContent = ''; }
+      else serverError(err, $('#a-phone'), help);
     }
     btn.removeAttribute('aria-busy');
     btn.disabled = false;

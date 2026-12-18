@@ -6,9 +6,12 @@ the whole address is the website and nothing else of Savannah can be reached fro
 
 What lands in Savannah:
 - A question → a new conversation in Guests (channel Direct), with a suggested reply.
-- A booking → the same, plus the payment (Stripe Checkout) and the nights closed in Hospitable,
-  so Airbnb and Vrbo can't sell them too.
-The guest gets a private link to their conversation; your replies from Savannah show up there.
+- A booking → the same, plus the payment (Stripe Checkout). Once it's paid (or you confirm a request
+  to book), it becomes a manual reservation in Hospitable: the nights close so Airbnb and Vrbo can't
+  sell them, and Hospitable's smart-lock rules make the door code like for any other stay.
+  If Hospitable won't take the reservation, the nights are only blocked and you're told why.
+The guest gets a private link to their conversation; your replies from Savannah show up there,
+and they get an email with the reply and the link (server/mailer.py), so they know to look.
 """
 
 import asyncio
@@ -25,7 +28,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel
 from sqlmodel import Field, Session, SQLModel, select
 
-from . import config, conversations
+from . import config, conversations, mailer
 from .auth import require_login
 from .db import engine, get_setting, set_setting, utcnow
 from .hospitable import Hospitable, HospitableError
@@ -52,6 +55,7 @@ HOMES = {
         "cleaning_cents": 11000,
     },
 }
+BOOKED = ("paid", "confirmed")  # a website stay that's happening
 DEFAULT_TAX = 11.65  # % on nights and cleaning: what Airbnb collected on your recent Englewood stays. Confirm it.
 
 
@@ -68,12 +72,15 @@ class SiteRequest(SQLModel, table=True):
     first_name: str = ""
     last_name: str = ""
     phone: str = ""
+    email: str = ""
     amount_cents: int = 0
     breakdown: str = ""  # JSON of the quote shown to the guest
-    # message: open · booking: pending → paid | expired | requested (no card payments set up)
+    # message: open · booking: pending → paid | expired | requested (no card payments set up) → confirmed (by you)
     status: str = Field(default="open", index=True)
     stripe_session: str = ""
-    blocked: str = ""  # "" | ok | the error from Hospitable
+    blocked: str = ""  # "" | reserved (a Hospitable reservation) | ok (nights only blocked) | the error from Hospitable
+    hospitable_id: str = ""  # the manual reservation's uuid in Hospitable
+    hospitable_code: str = ""  # its confirmation code, as Hospitable shows it
     created_at: datetime = Field(default_factory=utcnow)
     updated_at: datetime = Field(default_factory=utcnow)
 
@@ -99,6 +106,8 @@ def settings(db: Session) -> dict:
         "cleaning_cents": {k: int(fees.get(k, h["cleaning_cents"])) for k, h in HOMES.items()},
         "vrbo": {k: {**VRBO_DEFAULT[k], **((s.get("vrbo") or {}).get(k) or {})} for k in HOMES},
         "stripe": bool(get_setting(db, "stripe_key")),
+        "email": bool(get_setting(db, "resend_key")),
+        "mail_from": get_setting(db, "mail_from") or "",
         "stripe_test": (get_setting(db, "stripe_key") or "").startswith("sk_test"),
     }
 
@@ -163,7 +172,7 @@ def _held(db: Session, home: str, exclude: str = "") -> set[str]:
     """Nights held by website bookings: paid ones, and ones waiting on payment right now."""
     cutoff = utcnow() - timedelta(minutes=HOLD_MINUTES)
     rows = db.exec(select(SiteRequest).where(SiteRequest.home == home, SiteRequest.kind == "booking",
-                                             SiteRequest.status.in_(["pending", "paid"]))).all()
+                                             SiteRequest.status.in_(["pending", *BOOKED]))).all()
     out = set()
     for r in rows:
         if r.id == exclude:
@@ -275,8 +284,8 @@ def _base_url(request: Request) -> str:
 
 
 def _summary(r: SiteRequest) -> dict:
-    kind = "stay" if r.kind == "booking" and r.status == "paid" else "inquiry"
-    status = {"paid": "confirmed", "pending": "waiting for payment", "requested": "request to book",
+    kind = "stay" if r.kind == "booking" and r.status in BOOKED else "inquiry"
+    status = {"paid": "confirmed", "confirmed": "confirmed", "pending": "waiting for payment", "requested": "request to book",
               "expired": "payment not finished"}.get(r.status, "inquiry")
     return {
         "id": r.id, "guest_name": f"{r.first_name} {r.last_name}".strip(), "photo": "",
@@ -292,10 +301,17 @@ def _note(r: SiteRequest) -> str:
         return ""
     total = f"${r.amount_cents / 100:,.2f}"
     when = f"{r.arrival} to {r.departure}, {r.guests} guest{'s' if r.guests != 1 else ''}"
-    if r.status == "paid":
-        block = ("Nights closed in Hospitable." if r.blocked == "ok"
-                 else f"Couldn't close these nights in Hospitable ({r.blocked or 'not tried yet'}). Block them now so no one else books them.")
-        return f"Booked and paid on your website: {when}, {total}. {block}"
+    if r.status in BOOKED:
+        if r.blocked == "reserved":
+            block = (f"Added to Hospitable as manual reservation {r.hospitable_code or ''}, so the nights are closed "
+                     "and Hospitable's smart lock makes the door code.").replace("  ", " ")
+        elif r.blocked == "ok":
+            block = ("Nights closed in Hospitable, but it wouldn't take the reservation, so there's no door code for "
+                     "this stay. Add it in Hospitable as a manual booking.")
+        else:
+            block = f"Couldn't close these nights in Hospitable ({r.blocked or 'not tried yet'}). Block them now so no one else books them."
+        how = "Booked and paid on your website" if r.status == "paid" else "Request to book you confirmed"
+        return f"{how}: {when}, {total}. {block}"
     if r.status == "requested":
         return f"Request to book on your website: {when}, {total} quoted. Card payments aren't set up, so nothing was charged. Reply to confirm."
     if r.status == "expired":
@@ -336,10 +352,51 @@ def is_site(reservation_id: str) -> bool:
 
 
 def deliver(reservation_id: str, text: str) -> dict:
-    """Your reply to a website guest: saved to the conversation, shown on their private page."""
+    """Your reply to a website guest: saved to the conversation, shown on their private page,
+    and emailed to them within a minute with the link back to it."""
     if not conversations.load(reservation_id):
         raise HTTPException(404, "Conversation not found.")
+    mailer.reply_sent(reservation_id, text, lambda replies: _reply_email(reservation_id, replies))
     return {"id": f"{reservation_id}-h{secrets.token_hex(4)}", "created_at": utcnow().isoformat()}
+
+
+def _page_link(r: SiteRequest) -> str:
+    host = site_host()
+    return f"https://{host}/conversation?t={r.token}" if host else ""
+
+
+def _reply_email(request_id: str, replies: list[str]):
+    """(to, subject, text, html) for Felipe's replies, or None when there's no email or public address."""
+    with Session(engine) as db:
+        r = db.get(SiteRequest, request_id)
+        brand = settings(db)["brand"]
+        if not r or not r.email or not mailer.configured(db):
+            return None
+    link = _page_link(r)
+    if not link:
+        return None
+    text, body = mailer.page(brand=brand, greeting=f"Hi {r.first_name},", lead="Felipe replied to your message:",
+                             quote=replies, link=link, button="Read and reply")
+    return r.email, f"Felipe replied about your stay at {brand}", text, body
+
+
+async def _receipt(request_id: str) -> None:
+    """Right after a guest writes from the website: their message is in, and here's the link to keep."""
+    with Session(engine) as db:
+        r = db.get(SiteRequest, request_id)
+        brand = settings(db)["brand"]
+        if not r or not r.email or not mailer.configured(db):
+            return
+    link = _page_link(r)
+    if not link:
+        return
+    text, body = mailer.page(brand=brand, greeting=f"Hi {r.first_name},",
+                             lead="Felipe has your message. His reply will be on your private page, and we'll email you when it's there.",
+                             quote=[], link=link, button="Open your page")
+    try:
+        await mailer.send(r.email, f"Your message to {brand}", text, body)
+    except Exception as e:
+        log.warning("receipt email for %s: %s", request_id, e)
 
 
 # ---------- Stripe ----------
@@ -376,6 +433,61 @@ async def _checkout(r: SiteRequest, key: str, base: str) -> str:
     s = await _stripe("POST", "/checkout/sessions", key, data)
     r.stripe_session = s["id"]
     return s["url"]
+
+
+def _reservation_body(r: SiteRequest) -> dict:
+    q = json.loads(r.breakdown) if r.breakdown else {}
+    body = {
+        "property_id": HOMES[r.home]["id"],
+        "check_in": r.arrival,
+        "check_out": r.departure,
+        "guests": {"adults": max(1, r.guests)},
+        "guest": {"first_name": r.first_name, "last_name": r.last_name, "email": r.email, "phone": r.phone or None},
+        "channel": "website",
+        "notes": f"Booked on the website ({'paid by card' if r.status == 'paid' else 'request you confirmed'}). Savannah {r.id}.",
+        # Hospitable takes amounts in cents, like the quote.
+        "financials": {
+            "accommodation": int(q.get("stay_cents", r.amount_cents)),
+            "cleaning_fee": int(q.get("cleaning_cents", 0)),
+            "pass_through_taxes": int(q.get("taxes_cents", 0)),
+            "currency": "USD",
+        },
+        "language": "en",
+    }
+    return body
+
+
+async def _reserve(r: SiteRequest) -> tuple[str, str, str]:
+    """Make the stay a manual reservation in Hospitable. Returns (blocked, uuid, code); falls back to blocking nights."""
+    with Session(engine) as db:
+        token = get_setting(db, "hospitable_token")
+    if not token:
+        return "Hospitable isn't connected", "", ""
+    if r.email:
+        try:
+            async with Hospitable(token) as api:
+                res = await api.create_reservation(_reservation_body(r))
+            _cal.pop(r.home, None)
+            return "reserved", str(res.get("id") or ""), str(res.get("platform_id") or res.get("code") or "")
+        except HospitableError as e:
+            log.warning("Hospitable wouldn't take website booking %s: %s", r.id, e)
+    return await _block(r), "", ""
+
+
+async def _confirm(request_id: str) -> SiteRequest:
+    """A booking is happening (paid, or you confirmed it): put it in Hospitable and tell the conversation."""
+    with Session(engine) as db:
+        r = db.get(SiteRequest, request_id)
+        if r.blocked == "reserved":
+            return r
+    blocked, hid, code = await _reserve(r)
+    with Session(engine) as db:
+        row = db.get(SiteRequest, request_id)
+        row.blocked, row.hospitable_id, row.hospitable_code, row.updated_at = blocked, hid, code, utcnow()
+        db.add(row)
+        db.commit()
+        db.refresh(row)
+    return row
 
 
 async def _block(r: SiteRequest) -> str:
@@ -422,13 +534,13 @@ async def settle(request_id: str) -> None:
             db.add(r)
             db.commit()
             db.refresh(r)
-        if r.status == "paid":
-            r.blocked = await _block(r)
-            with Session(engine) as db:
-                row = db.get(SiteRequest, request_id)
-                row.blocked = r.blocked
-                db.add(row)
+            if not r.email:  # Stripe always asks for one; Hospitable needs it for the reservation
+                r.email = ((s.get("customer_details") or {}).get("email") or "").strip()
+                db.add(r)
                 db.commit()
+                db.refresh(r)
+        if r.status == "paid":
+            r = await _confirm(request_id)
         _land(r)
 
 
@@ -535,6 +647,7 @@ class MessageBody(BaseModel):
     first_name: str
     last_name: str
     phone: str
+    email: str = ""
     text: str
     home: str = ""
     arrival: str = ""
@@ -552,7 +665,7 @@ async def message(body: MessageBody, request: Request):
         raise HTTPException(422, "Write your message.")
     r = SiteRequest(id=PREFIX + secrets.token_hex(8), token=secrets.token_urlsafe(18), kind="message",
                     home=body.home if body.home in HOMES else "", first_name=_name(body.first_name, "first name"),
-                    last_name=_name(body.last_name, "last name"), phone=_phone(body.phone))
+                    last_name=_name(body.last_name, "last name"), phone=_phone(body.phone), email=_email(body.email))
     if body.arrival and body.departure:
         r.arrival, r.departure = body.arrival[:10], body.departure[:10]
     with Session(engine) as db:
@@ -560,6 +673,7 @@ async def message(body: MessageBody, request: Request):
         db.commit()
         db.refresh(r)
     _land(r, text)
+    asyncio.get_running_loop().create_task(_receipt(r.id))
     return {"ok": True, "link": f"{_base_url(request)}conversation?t={r.token}"}
 
 
@@ -567,8 +681,19 @@ class BookBody(QuoteBody):
     first_name: str
     last_name: str
     phone: str
+    email: str = ""
     note: str = ""
     company: str = ""
+
+
+EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+def _email(raw: str) -> str:
+    e = (raw or "").strip()
+    if not EMAIL.match(e) or len(e) > 200:
+        raise HTTPException(422, "Check your email address.")
+    return e
 
 
 @router.post("/site/api/book")
@@ -578,6 +703,7 @@ async def book(body: BookBody, request: Request):
         raise HTTPException(422, "Something went wrong. Try again.")
     home = _home(body.home)
     first, last, phone = _name(body.first_name, "first name"), _name(body.last_name, "last name"), _phone(body.phone)
+    email = _email(body.email)
     days = await _calendar(home, fresh=True)  # check Hospitable again right before taking money
     with Session(engine) as db:
         s = settings(db)
@@ -585,7 +711,7 @@ async def book(body: BookBody, request: Request):
         key = get_setting(db, "stripe_key")
         r = SiteRequest(id=PREFIX + secrets.token_hex(8), token=secrets.token_urlsafe(18), kind="booking", home=home,
                         arrival=q["arrival"], departure=q["departure"], guests=q["guests"], first_name=first,
-                        last_name=last, phone=phone, amount_cents=q["total_cents"], breakdown=json.dumps(q),
+                        last_name=last, phone=phone, email=email, amount_cents=q["total_cents"], breakdown=json.dumps(q),
                         status="pending" if key else "requested")
         base = _base_url(request)
         url = ""
@@ -688,7 +814,34 @@ def site_settings(db: Session = Depends(require_login)):
     return {**s, "homes": {k: h["name"] for k, h in HOMES.items()},
             "recent": [{"id": r.id, "kind": r.kind, "status": r.status, "name": f"{r.first_name} {r.last_name}",
                         "home": HOMES.get(r.home, {}).get("name", ""), "arrival": r.arrival, "departure": r.departure,
-                        "amount_cents": r.amount_cents, "blocked": r.blocked, "at": r.created_at.isoformat()} for r in recent]}
+                        "amount_cents": r.amount_cents, "blocked": r.blocked, "hospitable_code": r.hospitable_code,
+                        "at": r.created_at.isoformat()} for r in recent]}
+
+
+@router.get("/api/site/booking/{request_id}")
+def site_booking(request_id: str, db: Session = Depends(require_login)):
+    """The website booking behind a conversation in Guests, for its Confirm button."""
+    r = db.get(SiteRequest, request_id)
+    if not r or r.kind != "booking":
+        raise HTTPException(404, "Not a website booking.")
+    return {"status": r.status, "blocked": r.blocked, "hospitable_code": r.hospitable_code, "email": r.email}
+
+
+@router.post("/api/site/booking/{request_id}/confirm")
+async def confirm_booking(request_id: str, db: Session = Depends(require_login)):
+    """You said yes to a request to book (no card payment): it becomes a Hospitable reservation."""
+    r = db.get(SiteRequest, request_id)
+    if not r or r.kind != "booking":
+        raise HTTPException(404, "Not a website booking.")
+    if r.status not in ("requested", "confirmed"):
+        raise HTTPException(409, "Only a request to book can be confirmed here.")
+    if r.status == "requested":
+        r.status, r.updated_at = "confirmed", utcnow()
+        db.add(r)
+        db.commit()
+    r = await _confirm(request_id)
+    _land(r)
+    return {"status": r.status, "blocked": r.blocked, "hospitable_code": r.hospitable_code, "email": r.email}
 
 
 class SiteSettingsBody(BaseModel):
@@ -698,6 +851,11 @@ class SiteSettingsBody(BaseModel):
     cleaning_cents: dict[str, int] | None = None
     stripe_key: str | None = None
     vrbo: dict[str, dict[str, float]] | None = None
+    resend_key: str | None = None
+    mail_from: str | None = None
+
+
+FROM = re.compile(r"^(?:[^<>@]+<)?[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+>?$")
 
 
 @router.post("/api/site")
@@ -742,6 +900,41 @@ def save_site_settings(body: SiteSettingsBody, db: Session = Depends(require_log
         else:
             from .db import delete_setting
             delete_setting(db, "stripe_key")
+    if body.mail_from is not None:
+        sender = re.sub(r"\s+", " ", body.mail_from.strip())
+        if sender and not FROM.match(sender):
+            raise HTTPException(422, "Write the from address like: Felipe <felipe@southpearlstays.com>")
+        set_setting(db, "mail_from", sender)
+    if body.resend_key is not None:
+        key = body.resend_key.strip()
+        from .db import delete_setting
+        if key and not re.fullmatch(r"re_[A-Za-z0-9_]+", key):
+            raise HTTPException(422, "That doesn't look like a Resend API key (it starts with re_).")
+        if key:
+            set_setting(db, "resend_key", key)
+        else:
+            delete_setting(db, "resend_key")
     set_setting(db, "site_settings", json.dumps(s))
     _host_cache["at"] = 0
     return site_settings(db)
+
+
+class TestMailBody(BaseModel):
+    to: str
+
+
+@router.post("/api/site/test-email")
+async def test_email(body: TestMailBody, db: Session = Depends(require_login)):
+    """Send a sample of what guests get, so you can see it arrive (and not in spam)."""
+    to = _email(body.to)
+    brand = settings(db)["brand"]
+    host = settings(db)["host"]
+    link = f"https://{host}/" if host else "https://example.com/"
+    text, html_body = mailer.page(brand=brand, greeting="Hi,", lead="Felipe replied to your message:",
+                                  quote=["This is a test from Savannah. When you reply to a website guest, they get an email like this."],
+                                  link=link, button="Read and reply")
+    try:
+        await mailer.send(to, f"Test: Felipe replied about your stay at {brand}", text, html_body)
+    except RuntimeError as e:
+        raise HTTPException(502, str(e))
+    return {"ok": True}

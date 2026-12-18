@@ -17,15 +17,16 @@
     paid: ['You\'re booked.', 'Paid and confirmed. Felipe will text you the check-in details before you arrive.', 'Confirmed', true],
     pending: ['Confirming your payment.', 'This takes a few seconds. You can keep this page open.', 'Waiting for payment', false],
     expired: ['Payment wasn\'t finished.', 'Nothing was charged and the nights were released. Book again or write to Felipe below.', 'Not booked', false],
+    confirmed: ['You\'re booked.', 'Felipe confirmed your nights. You\'ll get the check-in details and your door code before you arrive.', 'Confirmed', true],
     requested: ['Request sent.', 'Nothing was charged. Felipe will confirm your nights by text, usually within the hour.', 'Waiting for Felipe', false],
-    open: ['Your conversation with Felipe.', 'Felipe\'s replies show up here. Keep this link to come back.', '', true],
+    open: ['Your conversation with Felipe.', 'Felipe\'s replies show up here, and we email you when one arrives.', '', true],
   };
 
   function render(d) {
     const st = d.kind === 'booking' ? d.status : 'open';
     let [title, lead, label, ok] = STATES[st] || STATES.open;
     if (back && st === 'pending') { title = 'Payment not finished.'; lead = 'Your nights are held for half an hour. Go back to the home page to try again, or write to Felipe below.'; }
-    $('[data-title]').textContent = d.first_name && st === 'paid' ? `You're booked, ${d.first_name}.` : title;
+    $('[data-title]').textContent = d.first_name && (st === 'paid' || st === 'confirmed') ? `You're booked, ${d.first_name}.` : title;
     $('[data-lead]').textContent = lead;
     const facts = $('[data-facts]');
     if (d.home || d.arrival) {

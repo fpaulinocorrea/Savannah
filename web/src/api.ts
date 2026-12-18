@@ -284,8 +284,10 @@ export interface SiteInfo {
   vrbo: Record<string, { rating: number; count: number }>
   stripe: boolean
   stripe_test: boolean
+  email: boolean
+  mail_from: string
   homes: Record<string, string>
-  recent: { id: string; kind: string; status: string; name: string; home: string; arrival: string; departure: string; amount_cents: number; blocked: string; at: string }[]
+  recent: { id: string; kind: string; status: string; name: string; home: string; arrival: string; departure: string; amount_cents: number; blocked: string; hospitable_code?: string; at: string }[]
 }
 
 export async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -355,7 +357,9 @@ export const api = {
   connections: () => request<Connections>('GET', '/connections'),
   hooks: () => request<HooksInfo>('GET', '/hooks'),
   site: () => request<SiteInfo>('GET', '/site'),
-  saveSite: (body: Partial<{ host: string; brand: string; tax_percent: number; cleaning_cents: Record<string, number>; stripe_key: string; vrbo: Record<string, { rating: number; count: number }> }>) => request<SiteInfo>('POST', '/site', body),
+  confirmSiteBooking: (id: string) => request<{ status: string; blocked: string; hospitable_code: string; email: string }>('POST', `/site/booking/${encodeURIComponent(id)}/confirm`),
+  saveSite: (body: Partial<{ host: string; brand: string; tax_percent: number; cleaning_cents: Record<string, number>; stripe_key: string; vrbo: Record<string, { rating: number; count: number }>; resend_key: string; mail_from: string }>) => request<SiteInfo>('POST', '/site', body),
+  testSiteEmail: (to: string) => request<{ ok: boolean }>('POST', '/site/test-email', { to }),
   setHookHost: (host: string) => request<HooksInfo>('POST', '/hooks', { host }),
   testHooks: () => request<{ ok: boolean; message: string }>('POST', '/hooks/test'),
   saveKey: (name: 'hospitable' | 'claude', key: string) => request<TestResult>('POST', `/connections/${name}`, { key }),

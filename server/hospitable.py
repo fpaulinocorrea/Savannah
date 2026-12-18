@@ -57,7 +57,8 @@ class Hospitable:
                 raise HospitableAuthError("Hospitable didn't accept this access key. Check you copied all of it, or make a new one in Hospitable.")
             if res.status_code >= 400:
                 try:
-                    detail = res.json().get("message", "")
+                    body = res.json()
+                    detail = body.get("message") or body.get("reason_phrase") or ""
                 except ValueError:
                     detail = ""
                 raise HospitableError(f"Hospitable said no ({res.status_code}). {detail}".strip())
@@ -132,6 +133,14 @@ class Hospitable:
 
     async def restore_scheduled(self, message_id: str) -> None:
         await self._request("POST", f"/scheduled-messages/{message_id}/restore")
+
+    async def create_reservation(self, body: dict) -> dict:
+        """A manual reservation (a website booking), so Hospitable's smart locks, tasks and messages treat it like any stay."""
+        data = await self._request("POST", "/reservations", json=body, headers={"Content-Type": "application/json"})
+        return data.get("data") or {}
+
+    async def cancel_reservation(self, reservation_id: str, initiated_by: str = "host") -> None:
+        await self._request("POST", f"/reservations/{reservation_id}/cancel", json={"initiated_by": initiated_by})
 
     async def smartlock_code(self, reservation_id: str) -> str:
         """The stay's door code from Hospitable's smart-lock integration, or "" if it has none."""

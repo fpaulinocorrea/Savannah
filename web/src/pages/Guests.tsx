@@ -545,6 +545,7 @@ function ConversationView({ id, claudeReady, onChanged, listActs }: { id: string
             ? <button className="btn btn-small" onClick={() => act('unarchive')} title="Move to inbox"><ArchiveRestore size={15} aria-hidden="true" /> <span>Move to inbox</span></button>
             : <button className="btn btn-small" onClick={() => act('archive')} title="Archive"><Archive size={15} aria-hidden="true" /> <span>Archive</span></button>}
       </div>
+      {r.platform === 'website' && r.status === 'request to book' && <ConfirmBooking id={r.id} onDone={() => { load(false); onChanged() }} />}
       {c.scheduled && <SchedStrip s={c.scheduled} reservationId={r.id} onInsert={setInserted} onDone={() => { load(false); onChanged() }} />}
       </div>
 
@@ -570,6 +571,33 @@ function ConversationView({ id, claudeReady, onChanged, listActs }: { id: string
 
       <ReplyBox key={id} convo={c} claudeReady={claudeReady} inserted={inserted} onChange={(x) => { setC(x); onChanged() }} reload={() => { load(false); onChanged() }} />
     </article>
+  )
+}
+
+/** A request to book from the website (no card payment): your yes makes it a Hospitable reservation, door code and all. */
+function ConfirmBooking({ id, onDone }: { id: string; onDone: () => void }) {
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState('')
+  async function go() {
+    setBusy(true); setMsg('')
+    try {
+      const x = await api.confirmSiteBooking(id)
+      setMsg(x.blocked === 'reserved' ? '' : x.blocked === 'ok'
+        ? 'Confirmed, but Hospitable wouldn’t take the reservation. The nights are blocked; add it in Hospitable for a door code.'
+        : `Confirmed, but not in Hospitable: ${x.blocked}`)
+      onDone()
+    } catch (e) {
+      setMsg(e instanceof ApiError ? e.message : 'Couldn’t confirm. Try again.')
+    } finally { setBusy(false) }
+  }
+  return (
+    <div className="sched-strip">
+      <span className="small">Asked to book on your website. Nothing was charged.</span>
+      <button className="btn btn-small" onClick={go} disabled={busy} aria-busy={busy}>
+        <Check size={15} aria-hidden="true" /> <span>{busy ? 'Adding to Hospitable…' : 'Confirm booking'}</span>
+      </button>
+      {msg && <p className="error small" role="alert">{msg}</p>}
+    </div>
   )
 }
 
