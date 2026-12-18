@@ -63,7 +63,7 @@ engine = create_engine(
 
 
 def init_db() -> None:
-    from . import contractors, conviction, conviction_decisions, conviction_news, escrow, guestbook, ledger, reports, scheduled  # noqa: F401  (registers the bookkeeping, report, escrow, contractor, scheduled-message, investment, decision, news and guest book tables)
+    from . import contractors, conviction, conviction_decisions, conviction_news, escrow, guest_accounts, guestbook, ledger, reports, scheduled, site_api, stay_money  # noqa: F401  (registers the bookkeeping, report, escrow, contractor, scheduled-message, investment, decision, news and guest book tables)
 
     config.ensure_folders()
     SQLModel.metadata.create_all(engine)
@@ -93,7 +93,10 @@ def _add_missing_columns() -> None:
         "bankaccount": [("ignored", "BOOLEAN DEFAULT 0"), ("full_history", "BOOLEAN DEFAULT 0")],
         "invaccount": [("institution", "VARCHAR DEFAULT ''")],
         "siterequest": [("email", "VARCHAR DEFAULT ''"), ("hospitable_id", "VARCHAR DEFAULT ''"),
-                        ("hospitable_code", "VARCHAR DEFAULT ''")],
+                        ("hospitable_code", "VARCHAR DEFAULT ''"), ("account_id", "VARCHAR DEFAULT ''"),
+                        ("invoice_number", "VARCHAR DEFAULT ''"), ("paid_cents", "INTEGER DEFAULT 0"),
+                        ("refunded_cents", "INTEGER DEFAULT 0"), ("cancelled_at", "DATETIME"),
+                        ("cancelled_by", "VARCHAR DEFAULT ''"), ("emailed", "VARCHAR DEFAULT ''")],
     }
     from .scheduled import NEW_COLUMNS
 

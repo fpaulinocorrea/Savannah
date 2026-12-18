@@ -1,6 +1,7 @@
 """Savannah's web server: the API under /api and the screens everywhere else."""
 
 import asyncio
+import os
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 
@@ -9,7 +10,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 from sqlmodel import Session, select
 
-from . import VERSION, accounts_api, books_api, contractors, calendar_api, conviction, conviction_api, conviction_decisions, conviction_fundamentals, conviction_news, conviction_stock, escrow, config, conversations, drafting, guestbook, hooks, plaid, reports_api, scheduled, site_api, sync
+from . import VERSION, accounts_api, books_api, guest_accounts, guest_portal, oidc, stay_money, contractors, calendar_api, conviction, conviction_api, conviction_decisions, conviction_fundamentals, conviction_news, conviction_stock, escrow, config, conversations, drafting, guestbook, hooks, plaid, reports_api, scheduled, site_api, sync
 from .auth import (
     COOKIE,
     MIN_PASSWORD,
@@ -30,7 +31,12 @@ from .netinfo import phone_urls
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     init_db()
-    tasks = [asyncio.create_task(sync.watcher()), asyncio.create_task(plaid.watcher()), asyncio.create_task(conviction.watcher()), asyncio.create_task(conviction.quotes_watcher()), asyncio.create_task(conviction_news.watcher()), asyncio.create_task(conviction_fundamentals.watcher()), asyncio.create_task(site_api.watcher()), asyncio.create_task(guestbook.watcher())]
+    website = [site_api.watcher(), stay_money.watcher()]
+    if os.environ.get("SAVANNAH_TEST") == "1":  # a test copy: only the website's own watchers, nothing that reaches out
+        tasks = [asyncio.create_task(w) for w in website]
+    else:
+        tasks = [asyncio.create_task(w) for w in (sync.watcher(), plaid.watcher(), conviction.watcher(), conviction.quotes_watcher(),
+                                                  conviction_news.watcher(), conviction_fundamentals.watcher(), guestbook.watcher(), *website)]
     yield
     for t in tasks:
         t.cancel()
@@ -49,6 +55,9 @@ app.include_router(conviction_api.router)
 app.include_router(conviction_decisions.router)
 app.include_router(conviction_news.router)
 app.include_router(conviction_stock.router)
+app.include_router(guest_accounts.router)  # before the website's catch-all page route
+app.include_router(oidc.router)
+app.include_router(guest_portal.router)
 app.include_router(site_api.router)
 app.include_router(guestbook.router)
 app.middleware("http")(site_api.only_the_website)

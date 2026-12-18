@@ -91,6 +91,9 @@ async def _handle(action: str, data: dict) -> None:
             t = asyncio.create_task(_scheduled_soon())  # "after booking" / "reservation changed" messages without waiting
             _tasks.add(t)
             t.add_done_callback(_tasks.discard)
+        if action.startswith("reservation"):
+            from . import guest_portal
+            await guest_portal.hospitable_changed(_find_ids(data))  # a website stay changed in Hospitable
         known = [i for i in _find_ids(data) if conversations.load(i)]
         if known and action.startswith("message"):
             draft_id = await sync.refresh_one(known[0])

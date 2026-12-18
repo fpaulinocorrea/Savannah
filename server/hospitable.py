@@ -139,6 +139,11 @@ class Hospitable:
         data = await self._request("POST", "/reservations", json=body, headers={"Content-Type": "application/json"})
         return data.get("data") or {}
 
+    async def update_reservation(self, reservation_id: str, body: dict) -> dict:
+        """Replace a manual reservation's dates, guests and money (a full update; our token made it, so it may)."""
+        data = await self._request("PUT", f"/reservations/{reservation_id}", json=body, headers={"Content-Type": "application/json"})
+        return data.get("data") or {}
+
     async def cancel_reservation(self, reservation_id: str, initiated_by: str = "host") -> None:
         await self._request("POST", f"/reservations/{reservation_id}/cancel", json={"initiated_by": initiated_by})
 

@@ -9,6 +9,7 @@ Settings → Website holds the Resend API key and the address emails come from (
 import asyncio
 import html
 import logging
+import os
 
 import httpx
 from sqlmodel import Session
@@ -17,7 +18,7 @@ from .db import engine, get_setting
 
 log = logging.getLogger("savannah.mail")
 
-RESEND = "https://api.resend.com/emails"
+RESEND = os.environ.get("RESEND_API_URL", "https://api.resend.com/emails")  # tests point this at a stand-in
 GATHER_SECONDS = 60  # replies sent close together go out as one email
 
 
@@ -42,11 +43,11 @@ async def send(to: str, subject: str, text: str, html_body: str) -> None:
         raise RuntimeError(f"Resend said {r.status_code}: {reason[:200]}")
 
 
-def page(*, brand: str, greeting: str, lead: str, quote: list[str], link: str, button: str) -> tuple[str, str]:
+def page(*, brand: str, greeting: str, lead: str, quote: list[str], link: str, button: str,
+         note: str = "This is your private page. Reply there, not to this email.") -> tuple[str, str]:
     """The email as plain text and as simple HTML that reads well in every mail app."""
     e = html.escape
-    text = "\n\n".join([greeting, lead, *quote, f"{button}: {link}",
-                        "This is your private page. Reply there, not to this email."]) + f"\n\n{brand}\n"
+    text = "\n\n".join([greeting, lead, *quote, f"{button}: {link}", *([note] if note else [])]) + f"\n\n{brand}\n"
     quoted = "".join(
         f'<p style="margin:0 0 12px;white-space:pre-wrap">{e(q)}</p>' for q in quote)
     block = (f'<div style="border-left:3px solid #c9b79c;padding:4px 0 4px 16px;margin:20px 0;color:#2b2621">{quoted}</div>'
@@ -57,7 +58,7 @@ def page(*, brand: str, greeting: str, lead: str, quote: list[str], link: str, b
 <p style="margin:0 0 16px">{e(lead)}</p>
 {block}
 <p style="margin:24px 0"><a href="{e(link)}" style="display:inline-block;background:#2b2621;color:#fff;text-decoration:none;padding:12px 22px;border-radius:6px;font:600 15px/1 -apple-system,Segoe UI,sans-serif">{e(button)}</a></p>
-<p style="margin:0 0 24px;color:#6b6259;font-size:14px">This is your private page. Reply there, not to this email.</p>
+{f'<p style="margin:0 0 24px;color:#6b6259;font-size:14px">{e(note)}</p>' if note else ''}
 <p style="margin:0;color:#6b6259;font-size:14px">{e(brand)}</p>
 </div></body></html>"""
     return text, body

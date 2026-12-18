@@ -17,6 +17,7 @@ and they get an email with the reply and the link (server/mailer.py), so they kn
 import asyncio
 import json
 import logging
+import os
 import re
 import secrets
 import time
@@ -76,11 +77,21 @@ class SiteRequest(SQLModel, table=True):
     amount_cents: int = 0
     breakdown: str = ""  # JSON of the quote shown to the guest
     # message: open · booking: pending → paid | expired | requested (no card payments set up) → confirmed (by you)
+    # · any booked stay → cancelled
     status: str = Field(default="open", index=True)
     stripe_session: str = ""
     blocked: str = ""  # "" | reserved (a Hospitable reservation) | ok (nights only blocked) | the error from Hospitable
+    #                  after a cancellation: cancelled | cancel-failed: <why> (retried by the watcher)
     hospitable_id: str = ""  # the manual reservation's uuid in Hospitable
     hospitable_code: str = ""  # its confirmation code, as Hospitable shows it
+    # the guest portal (Dec 2026): whose stay it is, its invoice, its money, and how it ended
+    account_id: str = Field(default="", index=True)
+    invoice_number: str = ""
+    paid_cents: int = 0
+    refunded_cents: int = 0
+    cancelled_at: datetime | None = None
+    cancelled_by: str = ""  # guest | host | hospitable
+    emailed: str = ""  # emails already sent about it: booked, changed:<id>, cancelled
     created_at: datetime = Field(default_factory=utcnow)
     updated_at: datetime = Field(default_factory=utcnow)
 
@@ -109,7 +120,15 @@ def settings(db: Session) -> dict:
         "email": bool(get_setting(db, "resend_key")),
         "mail_from": get_setting(db, "mail_from") or "",
         "stripe_test": (get_setting(db, "stripe_key") or "").startswith("sk_test"),
+        "google": site_google(db),
+        "google_client_id": get_setting(db, "google_client_id") or "",
+        "invoice": {"business": s.get("invoice_business", ""), "address": s.get("invoice_address", "")},
     }
+
+
+def site_google(db: Session) -> bool:
+    """Google sign-in shows once Felipe has saved the OAuth client in Settings → Website."""
+    return bool(get_setting(db, "google_client_id") and get_setting(db, "google_client_secret"))
 
 
 _host_cache = {"at": 0.0, "host": ""}
@@ -181,7 +200,19 @@ def _held(db: Session, home: str, exclude: str = "") -> set[str]:
         if r.status == "pending" and made < cutoff:
             continue
         out |= set(_nights(r.arrival, r.departure))
+    # a change waiting on its payment holds its new nights too
+    from .stay_money import StayChange
+    for c in db.exec(select(StayChange).where(StayChange.status.in_(["pending_payment", "applying"]))).all():
+        if c.request_id == exclude or _aware(c.created_at) < cutoff:
+            continue
+        owner = db.get(SiteRequest, c.request_id)
+        if owner and owner.home == home:
+            out |= set(_nights(c.to_arrival, c.to_departure))
     return out
+
+
+def _aware(d: datetime) -> datetime:
+    return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
 
 
 def _nights(arrival: str, departure: str) -> list[str]:
@@ -285,8 +316,10 @@ def _base_url(request: Request) -> str:
 
 def _summary(r: SiteRequest) -> dict:
     kind = "stay" if r.kind == "booking" and r.status in BOOKED else "inquiry"
+    if r.status == "cancelled":
+        kind = "stay"
     status = {"paid": "confirmed", "confirmed": "confirmed", "pending": "waiting for payment", "requested": "request to book",
-              "expired": "payment not finished"}.get(r.status, "inquiry")
+              "expired": "payment not finished", "cancelled": "cancelled"}.get(r.status, "inquiry")
     return {
         "id": r.id, "guest_name": f"{r.first_name} {r.last_name}".strip(), "photo": "",
         "property_name": HOMES[r.home]["name"] if r.home in HOMES else "",
@@ -316,18 +349,21 @@ def _note(r: SiteRequest) -> str:
         return f"Request to book on your website: {when}, {total} quoted. Card payments aren't set up, so nothing was charged. Reply to confirm."
     if r.status == "expired":
         return f"Started booking {when} ({total}) but didn't finish paying. The nights are free again."
+    if r.status == "cancelled":
+        return ""  # the cancellation writes its own note
     return f"Booking {when} for {total}: waiting for payment."
 
 
-def _land(r: SiteRequest, text: str = "") -> None:
-    """Write or update the conversation in Guests, and suggest a reply when the guest wrote."""
+def _land(r: SiteRequest, text: str = "", note: str = "") -> None:
+    """Write or update the conversation in Guests, and suggest a reply when the guest wrote.
+    `note` adds one more line from Savannah (a change, a cancellation)."""
     from . import guestbook
     guestbook.mark_stale()  # the guest list picks up the visitor within minutes
     convo = conversations.load(r.id)
     msgs = convo["messages"] if convo else []
-    note = _note(r)
-    if note and not any(m.get("system") and m["body"] == note for m in msgs):
-        msgs.append({"id": f"{r.id}-n{len(msgs)}", "role": "guest", "system": True, "body": note, "at": utcnow().isoformat()})
+    for line in (_note(r), note):
+        if line and not any(m.get("system") and m["body"] == line for m in msgs):
+            msgs.append({"id": f"{r.id}-n{len(msgs)}", "role": "guest", "system": True, "body": line, "at": utcnow().isoformat()})
     if text:
         msgs.append({"id": f"{r.id}-g{len(msgs)}-{secrets.token_hex(3)}", "role": "guest", "body": text, "at": utcnow().isoformat()})
     summary = _summary(r)
@@ -401,19 +437,21 @@ async def _receipt(request_id: str) -> None:
 
 # ---------- Stripe ----------
 
-STRIPE = "https://api.stripe.com/v1"
+STRIPE = os.environ.get("STRIPE_API_BASE", "https://api.stripe.com/v1")  # tests point this at a stand-in
 
 
-async def _stripe(method: str, path: str, key: str, data: dict | None = None) -> dict:
+async def _stripe(method: str, path: str, key: str, data: dict | None = None, idem: str = "") -> dict:
+    """One Stripe call. `idem` (an idempotency key) makes a retried payment or refund happen only once."""
+    headers = {"Idempotency-Key": idem} if idem else {}
     async with httpx.AsyncClient(timeout=30) as c:
-        r = await c.request(method, STRIPE + path, data=data, auth=(key, ""))
+        r = await c.request(method, STRIPE + path, data=data, auth=(key, ""), headers=headers)
     body = r.json() if r.content else {}
     if r.status_code >= 400:
         raise HTTPException(502, "Payment couldn't start: " + ((body.get("error") or {}).get("message") or f"Stripe said {r.status_code}."))
     return body
 
 
-async def _checkout(r: SiteRequest, key: str, base: str) -> str:
+async def _checkout(r: SiteRequest, key: str, base: str, customer: str = "") -> str:
     q = json.loads(r.breakdown)
     data = {
         "mode": "payment",
@@ -430,24 +468,28 @@ async def _checkout(r: SiteRequest, key: str, base: str) -> str:
         "payment_intent_data[description]": f"{q['name']} {r.arrival} to {r.departure}, {r.first_name} {r.last_name}",
         "payment_intent_data[metadata][request]": r.id,
     }
+    if customer:  # a signed-in guest: the payment joins their Stripe customer, and they can save the card
+        data["customer"] = customer
+        data["saved_payment_method_options[payment_method_save]"] = "enabled"
     s = await _stripe("POST", "/checkout/sessions", key, data)
     r.stripe_session = s["id"]
     return s["url"]
 
 
-def _reservation_body(r: SiteRequest) -> dict:
-    q = json.loads(r.breakdown) if r.breakdown else {}
+def _reservation_body(r: SiteRequest, arrival: str = "", departure: str = "", guests: int = 0, quote: dict | None = None) -> dict:
+    """The whole reservation as Hospitable takes it, to create it or (with new dates or guests) to replace it."""
+    q = quote if quote is not None else (json.loads(r.breakdown) if r.breakdown else {})
     body = {
         "property_id": HOMES[r.home]["id"],
-        "check_in": r.arrival,
-        "check_out": r.departure,
-        "guests": {"adults": max(1, r.guests)},
+        "check_in": arrival or r.arrival,
+        "check_out": departure or r.departure,
+        "guests": {"adults": max(1, guests or r.guests)},
         "guest": {"first_name": r.first_name, "last_name": r.last_name, "email": r.email, "phone": r.phone or None},
         "channel": "website",
         "notes": f"Booked on the website ({'paid by card' if r.status == 'paid' else 'request you confirmed'}). Savannah {r.id}.",
         # Hospitable takes amounts in cents, like the quote.
         "financials": {
-            "accommodation": int(q.get("stay_cents", r.amount_cents)),
+            "accommodation": int(q.get("stay_cents", q.get("total_cents", r.amount_cents))),
             "cleaning_fee": int(q.get("cleaning_cents", 0)),
             "pass_through_taxes": int(q.get("taxes_cents", 0)),
             "currency": "USD",
@@ -476,8 +518,11 @@ async def _reserve(r: SiteRequest) -> tuple[str, str, str]:
 
 async def _confirm(request_id: str) -> SiteRequest:
     """A booking is happening (paid, or you confirmed it): put it in Hospitable and tell the conversation."""
+    from . import stay_money
     with Session(engine) as db:
         r = db.get(SiteRequest, request_id)
+        stay_money.ensure_invoice(db, r)
+        db.refresh(r)
         if r.blocked == "reserved":
             return r
     blocked, hid, code = await _reserve(r)
@@ -487,6 +532,7 @@ async def _confirm(request_id: str) -> SiteRequest:
         db.add(row)
         db.commit()
         db.refresh(row)
+    await stay_money.notify(request_id, "booked")
     return row
 
 
@@ -540,6 +586,19 @@ async def settle(request_id: str) -> None:
                 db.commit()
                 db.refresh(r)
         if r.status == "paid":
+            from . import guest_accounts, stay_money
+            try:
+                await stay_money.record_charge(request_id, str(s.get("payment_intent") or ""), "booking")
+            except HTTPException as e:
+                log.warning("ledger for %s: %s", request_id, e.detail)
+            with Session(engine) as db:
+                row = db.get(SiteRequest, request_id)
+                if not row.account_id and row.email:
+                    acct = guest_accounts.by_email(db, row.email.lower())
+                    if acct and row.email.lower() in guest_accounts.emails_of(db, acct):
+                        row.account_id = acct.id
+                        db.add(row)
+                        db.commit()
             r = await _confirm(request_id)
         _land(r)
 
@@ -614,7 +673,7 @@ async def _airbnb_reviews() -> dict:
 def homes():
     with Session(engine) as db:
         s = settings(db)
-    return {"brand": s["brand"], "booking": "pay" if s["stripe"] else "request",
+    return {"brand": s["brand"], "booking": "pay" if s["stripe"] else "request", "google": s["google"],
             "homes": {k: {"name": h["name"], "sleeps": CAPACITY[k], "cleaning_cents": s["cleaning_cents"][k]} for k, h in HOMES.items()},
             "tax_percent": s["tax_percent"]}
 
@@ -704,6 +763,16 @@ async def book(body: BookBody, request: Request):
     home = _home(body.home)
     first, last, phone = _name(body.first_name, "first name"), _name(body.last_name, "last name"), _phone(body.phone)
     email = _email(body.email)
+    from . import guest_accounts
+    with Session(engine) as db:  # a signed-in guest with a confirmed email: the stay is theirs from the start
+        acct = guest_accounts.current(db, request)
+        account_id = acct.id if acct and acct.email_verified_at else ""
+        if account_id:
+            email = acct.email
+            if not acct.phone:
+                acct.phone = phone
+                db.add(acct)
+                db.commit()
     days = await _calendar(home, fresh=True)  # check Hospitable again right before taking money
     with Session(engine) as db:
         s = settings(db)
@@ -712,16 +781,18 @@ async def book(body: BookBody, request: Request):
         r = SiteRequest(id=PREFIX + secrets.token_hex(8), token=secrets.token_urlsafe(18), kind="booking", home=home,
                         arrival=q["arrival"], departure=q["departure"], guests=q["guests"], first_name=first,
                         last_name=last, phone=phone, email=email, amount_cents=q["total_cents"], breakdown=json.dumps(q),
-                        status="pending" if key else "requested")
+                        status="pending" if key else "requested", account_id=account_id)
         base = _base_url(request)
         url = ""
         if key:
-            url = await _checkout(r, key, base)
+            customer = await guest_accounts.stripe_customer(account_id) if account_id else ""
+            url = await _checkout(r, key, base, customer)
         db.add(r)
         db.commit()
         db.refresh(r)
     _land(r, (body.note or "").strip()[:2000])
-    return {"pay_url": url, "link": f"{base}conversation?t={r.token}", "status": r.status}
+    link = f"{base}account/stays/{r.id}" if account_id else f"{base}conversation?t={r.token}"
+    return {"pay_url": url, "link": link, "status": r.status}
 
 
 def _by_token(db: Session, token: str) -> SiteRequest:
@@ -769,7 +840,9 @@ async def guest_reply(t: str, body: ReplyBody, request: Request):
 
 # ---------- the pages ----------
 
-PAGES = {"": "index.html", "booked": "conversation.html", "conversation": "conversation.html"}
+PAGES = {"": "index.html", "booked": "conversation.html", "conversation": "conversation.html",
+         "signin": "signin.html", "privacy": "privacy.html", "account": "account.html"}
+BASED = {"signin.html", "privacy.html", "account.html"}  # pages whose links are relative to the site's root
 
 
 @router.get("/site")
@@ -778,10 +851,18 @@ def site_root():
 
 
 @router.get("/site/{path:path}")
-def site_files(path: str):
+def site_files(path: str, request: Request):
     if path.startswith("api/"):
         raise HTTPException(404, "Not found.")
-    page = PAGES.get(path.strip("/"))
+    key = path.strip("/")
+    page = PAGES.get(key) or ("account.html" if key.startswith("account/") else None)
+    if page in BASED:
+        # The portal's addresses run deep (account/stays/…), so the page names the site's root for its links:
+        # "/" on the website's own address, "/site/" anywhere else.
+        from fastapi.responses import HTMLResponse
+        root = "/" + _base_url(request).split("://", 1)[-1].split("/", 1)[-1]
+        html = (SITE_DIR / page).read_text().replace('<base href="/">', f'<base href="{root}">', 1)
+        return HTMLResponse(html, headers={"Cache-Control": "no-cache"})
     if page:
         return FileResponse(SITE_DIR / page, headers={"Cache-Control": "no-cache"})
     target = (SITE_DIR / path).resolve()
@@ -811,7 +892,8 @@ async def only_the_website(request: Request, call_next):
 def site_settings(db: Session = Depends(require_login)):
     s = settings(db)
     recent = db.exec(select(SiteRequest).order_by(SiteRequest.created_at.desc()).limit(8)).all()
-    return {**s, "homes": {k: h["name"] for k, h in HOMES.items()},
+    from . import guest_accounts
+    return {**s, "homes": {k: h["name"] for k, h in HOMES.items()}, "accounts": guest_accounts.accounts_summary(db),
             "recent": [{"id": r.id, "kind": r.kind, "status": r.status, "name": f"{r.first_name} {r.last_name}",
                         "home": HOMES.get(r.home, {}).get("name", ""), "arrival": r.arrival, "departure": r.departure,
                         "amount_cents": r.amount_cents, "blocked": r.blocked, "hospitable_code": r.hospitable_code,
@@ -853,6 +935,10 @@ class SiteSettingsBody(BaseModel):
     vrbo: dict[str, dict[str, float]] | None = None
     resend_key: str | None = None
     mail_from: str | None = None
+    google_client_id: str | None = None
+    google_client_secret: str | None = None
+    invoice_business: str | None = None
+    invoice_address: str | None = None
 
 
 FROM = re.compile(r"^(?:[^<>@]+<)?[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+>?$")
@@ -914,6 +1000,22 @@ def save_site_settings(body: SiteSettingsBody, db: Session = Depends(require_log
             set_setting(db, "resend_key", key)
         else:
             delete_setting(db, "resend_key")
+    if body.google_client_id is not None:
+        cid = body.google_client_id.strip()
+        if cid and not re.fullmatch(r"[0-9]+-[a-z0-9]+\.apps\.googleusercontent\.com", cid):
+            raise HTTPException(422, "That doesn't look like a Google Client ID (it ends in .apps.googleusercontent.com).")
+        from .db import delete_setting
+        set_setting(db, "google_client_id", cid) if cid else delete_setting(db, "google_client_id")
+    if body.google_client_secret is not None:
+        sec = body.google_client_secret.strip()
+        if sec and not re.fullmatch(r"[A-Za-z0-9_\-]{16,100}", sec):
+            raise HTTPException(422, "That doesn't look like a Google client secret (it usually starts with GOCSPX-).")
+        from .db import delete_setting
+        set_setting(db, "google_client_secret", sec) if sec else delete_setting(db, "google_client_secret")
+    if body.invoice_business is not None:
+        s["invoice_business"] = re.sub(r"\s+", " ", body.invoice_business.strip())[:100]
+    if body.invoice_address is not None:
+        s["invoice_address"] = body.invoice_address.strip()[:300]
     set_setting(db, "site_settings", json.dumps(s))
     _host_cache["at"] = 0
     return site_settings(db)
