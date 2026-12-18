@@ -931,8 +931,9 @@ async def test_email(body: TestMailBody, db: Session = Depends(require_login)):
     host = settings(db)["host"]
     link = f"https://{host}/" if host else "https://example.com/"
     text, html_body = mailer.page(brand=brand, greeting="Hi,", lead="Felipe replied to your message:",
-                                  quote=["This is a test from Savannah. When you reply to a website guest, they get an email like this."],
-                                  link=link, button="Read and reply")
+                                  quote=["This is a test from Savannah. When you reply to a website guest, they get an email like this, "
+                                         "and the button opens their own conversation. A test has no conversation, so here it opens the website."],
+                                  link=link, button="Open the website")
     try:
         await mailer.send(to, f"Test: Felipe replied about your stay at {brand}", text, html_body)
     except RuntimeError as e:
