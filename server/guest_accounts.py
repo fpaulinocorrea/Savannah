@@ -437,16 +437,20 @@ def verify(body: VerifyBody, request: Request, response: Response, db: Session =
         raise HTTPException(422, "That link has expired. Send a new one.")
     same_browser = bool(me and me.id == acct.id)
     if row.email == acct.email and not acct.email_verified_at:
-        # The first proof of the email. Someone could have signed up with your address before you: a Google
-        # link made then goes, and every device signed in before now is signed out. (The password stays: the
-        # email asked you to ignore it if you didn't make the account, and the usual case is signing up on a
-        # laptop and confirming on a phone.)
         acct.email_verified_at = utcnow()
-        acct.google_sub = None
+        if not same_browser:
+            # Proved from a browser that isn't signed in to this account: whoever set the account up may not be
+            # the person who owns the email (someone could sign up with your address first). So a Google link
+            # made before now goes, and every device signed in before now is signed out. (The password stays:
+            # the email said to ignore it if you didn't make the account, and the usual case is signing up on
+            # a laptop and confirming on a phone.) In the account's own browser, it's simply confirmed: that's
+            # the owner, after an email change, say.
+            acct.google_sub = None
         db.add(acct)
         db.commit()
-        end_all_sessions(db, acct.id)
-        start_session(db, request, response, acct)
+        if not same_browser:
+            end_all_sessions(db, acct.id)
+            start_session(db, request, response, acct)
     elif not same_browser:
         start_session(db, request, response, acct)  # the link proves the email, so it signs in on this device too
     linked = link_stays(db, acct)

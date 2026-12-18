@@ -35,6 +35,10 @@ S = _new_state()
 
 
 def _fail(op: str) -> bool:
+    skip = S["fail"].get(op + ":skip", 0)  # let this many through first
+    if skip and S["fail"].get(op, 0):
+        S["fail"][op + ":skip"] = skip - 1
+        return False
     n = S["fail"].get(op, 0)
     if n:
         S["fail"][op] = n - 1
@@ -245,6 +249,8 @@ def get_session(sid: str):
 
 def pay(sid: str, last4: str = "4242") -> str:
     s = S["sessions"][sid]
+    if s["status"] != "open":
+        raise HTTPException(410, "This checkout page has expired.")
     pi = "pi_" + secrets.token_hex(8)
     S["intents"][pi] = {"id": pi, "amount": s["amount"], "amount_received": s["amount"], "refunded": 0,
                         "latest_charge": {"id": "ch_" + secrets.token_hex(6), "receipt_url": f"https://pay.stripe.test/receipts/{pi}",
@@ -278,6 +284,17 @@ def pay_submit(sid: str):
 @app.post("/_fake/pay/{sid}")
 def pay_api(sid: str):
     return {"success_url": pay(sid)}
+
+
+@app.post("/v1/checkout/sessions/{sid}/expire")
+def expire_session(sid: str):
+    s = S["sessions"].get(sid)
+    if not s:
+        raise HTTPException(404)
+    if s["status"] != "open":
+        return JSONResponse({"error": {"message": "Only open sessions can be expired."}}, status_code=400)
+    s["status"] = "expired"
+    return {"id": sid, "status": "expired"}
 
 
 @app.post("/_fake/expire/{sid}")

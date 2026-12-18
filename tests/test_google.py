@@ -121,3 +121,14 @@ def test_connect_needs_a_confirmed_email(client):
     r = client.get(f"/site/auth/google/callback?state={state}&code={code}", follow_redirects=False)
     assert "error=verify-first" in r.headers["location"]
     assert client.get("/site/api/me").json()["google"] is False
+
+
+def test_changing_your_email_keeps_google_and_your_devices(client):
+    from tests.helpers import last_code
+    signup(client)
+    state, nonce, challenge = _start(client, "/site/auth/google/start?connect=1")
+    code = fakes.make_google_code(CLIENT, nonce, "ana@gmail.example", challenge=challenge)
+    client.get(f"/site/auth/google/callback?state={state}&code={code}", follow_redirects=False)
+    assert client.patch("/site/api/me", json={"email": "ana.new@example.com"}).json()["verified"] is False
+    me = client.post("/site/api/auth/verify", json={"code": last_code("ana.new@example.com")}).json()
+    assert me["verified"] and me["google"] and me["password"]

@@ -157,7 +157,7 @@ async def google_callback(request: Request, state: str = "", code: str = "", err
         if not acct:
             acct = ga.by_email(db, email)
             if acct:  # Google proved this email: link the two
-                if not acct.email_verified_at and acct.email == email:
+                if not acct.email_verified_at and acct.email == email and not (me and me.id == acct.id):
                     # Whoever made this account never proved the email, so their password can't come along:
                     # otherwise someone could sign up with your address first and get into your account later.
                     acct.password_hash = ""

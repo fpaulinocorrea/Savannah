@@ -405,8 +405,14 @@ async def hospitable_changed(ids: list[str]) -> None:
             elif summ["arrival"] and summ["departure"] and (summ["arrival"], summ["departure"]) != (row.arrival, row.departure) \
                     and row.status in (*BOOKED, "requested"):
                 note = (f"The dates were changed in Hospitable to {sm._span(summ['arrival'], summ['departure'])} "
-                        f"(were {sm._span(row.arrival, row.departure)}). The price wasn't adjusted; charge or refund in Stripe if needed.")
+                        f"(were {sm._span(row.arrival, row.departure)}). The price wasn't adjusted; charge or refund in Stripe if needed. "
+                        "The guest can't change this stay on the website any more; they'll ask you.")
                 row.arrival, row.departure = summ["arrival"], summ["departure"]
+                # The nightly prices paid no longer line up with the new dates, so the portal stops pricing changes
+                # from them (change_rules reads this).
+                q = json.loads(row.breakdown or "{}")
+                q["moved_by_host"] = True
+                row.breakdown = json.dumps(q)
             if note:
                 db.add(row)
                 db.commit()

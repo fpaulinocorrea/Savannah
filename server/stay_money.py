@@ -204,31 +204,38 @@ async def refund(request_id: str, cents: int, reason: str, key: str) -> int:
     with Session(engine) as db:
         rows = ledger(db, request_id)
     left, done = cents, 0
-    for ch in sorted([p for p in rows if p.kind == "charge"], key=lambda p: p.created_at, reverse=True):
-        if left <= 0:
-            break
-        back = sum(p.amount_cents for p in rows if p.kind == "refund" and p.payment_intent == ch.payment_intent)
-        room = ch.amount_cents - back
-        if room <= 0:
-            continue
-        amount = min(room, left)
-        res = await _stripe("POST", "/refunds", {"payment_intent": ch.payment_intent, "amount": str(amount),
-                                                  "metadata[request]": request_id, "metadata[reason]": reason},
-                            idem=f"{key}-{ch.payment_intent}-{amount}")
+    try:
+        for ch in sorted([p for p in rows if p.kind == "charge"], key=lambda p: p.created_at, reverse=True):
+            if left <= 0:
+                break
+            back = sum(p.amount_cents for p in rows if p.kind == "refund" and p.payment_intent == ch.payment_intent)
+            room = ch.amount_cents - back
+            if room <= 0:
+                continue
+            amount = min(room, left)
+            res = await _stripe("POST", "/refunds", {"payment_intent": ch.payment_intent, "amount": str(amount),
+                                                      "metadata[request]": request_id, "metadata[reason]": reason},
+                                idem=f"{key}-{ch.payment_intent}-{amount}")
+            with Session(engine) as db:
+                if not db.exec(select(StayPayment).where(StayPayment.stripe_id == res["id"])).first():
+                    db.add(StayPayment(id="sp-" + secrets.token_hex(6), request_id=request_id, kind="refund", amount_cents=amount,
+                                       payment_intent=ch.payment_intent, stripe_id=res["id"], receipt_url=ch.receipt_url,
+                                       card=ch.card, status=str(res.get("status") or "succeeded"), reason=reason))
+                    db.commit()
+            left -= amount
+            done += amount
+    finally:  # even when a refund fails partway, the totals show what did go back
         with Session(engine) as db:
-            if not db.exec(select(StayPayment).where(StayPayment.stripe_id == res["id"])).first():
-                db.add(StayPayment(id="sp-" + secrets.token_hex(6), request_id=request_id, kind="refund", amount_cents=amount,
-                                   payment_intent=ch.payment_intent, stripe_id=res["id"], receipt_url=ch.receipt_url,
-                                   card=ch.card, status=str(res.get("status") or "succeeded"), reason=reason))
-                db.commit()
-        left -= amount
-        done += amount
-    with Session(engine) as db:
-        from .site_api import SiteRequest
-        r = db.get(SiteRequest, request_id)
-        if r:
-            sync_totals(db, r)
+            from .site_api import SiteRequest
+            r = db.get(SiteRequest, request_id)
+            if r:
+                sync_totals(db, r)
     return done
+
+
+def refunded_for(request_id: str, reasons: tuple[str, ...]) -> int:
+    with Session(engine) as db:
+        return sum(p.amount_cents for p in ledger(db, request_id) if p.kind == "refund" and p.reason in reasons)
 
 
 # ---------- the cancellation policy ----------
@@ -273,6 +280,8 @@ def change_rules(r, at: datetime | None = None) -> dict:
         return {"dates": "none", "guests": False, "why": "Only a booked stay can be changed."}
     if at >= checkout_at(r.departure):
         return {"dates": "none", "guests": False, "why": "This stay is over."}
+    if json.loads(r.breakdown or "{}").get("moved_by_host"):
+        return {"dates": "none", "guests": False, "why": "Felipe changed this stay's dates himself, so ask him for any other change."}
     if checkin_at(r.arrival) - at >= timedelta(days=FREE_DAYS):
         return {"dates": "any", "guests": True, "why": ""}
     return {"dates": "extend", "guests": True,
@@ -363,6 +372,32 @@ def pending_change(db: Session, request_id: str) -> StayChange | None:
     return row
 
 
+async def drop_pending(request_id: str) -> None:
+    """Close a change that's waiting on payment, so its Stripe page can't take money any more.
+    If it turns out it was paid just now, it's settled the usual way instead."""
+    with Session(engine) as db:
+        rows = [(c.id, c.stripe_session) for c in db.exec(select(StayChange).where(
+            StayChange.request_id == request_id, StayChange.status == "pending_payment")).all()]
+    for change_id, session in rows:
+        if session:
+            try:
+                s = await _stripe("GET", f"/checkout/sessions/{session}")
+                if s.get("payment_status") == "paid":
+                    await _settle_locked(change_id)
+                    continue
+                if s.get("status") == "open":
+                    await _stripe("POST", f"/checkout/sessions/{session}/expire")
+            except HTTPException as e:
+                # can't tell, so leave it waiting: the watcher settles or expires it
+                raise HTTPException(409, "Your last change is still being paid. Try again in a minute.") from e
+        with Session(engine) as db:
+            row = db.get(StayChange, change_id)
+            if row.status == "pending_payment":
+                row.status = "expired"
+                db.add(row)
+                db.commit()
+
+
 async def _move_in_hospitable(r, ch: StayChange, q: dict) -> str:
     """Put the new dates and guests into Hospitable. Returns "" or the reason it couldn't."""
     from . import site_api
@@ -426,8 +461,12 @@ async def start_change(request_id: str, arrival: str, departure: str, guests: in
         with Session(engine) as db:
             r = db.get(SiteRequest, request_id)
             home = r.home
-            if pending_change(db, request_id):
-                raise HTTPException(409, "A change is already waiting for payment. Finish it, or wait half an hour.")
+            waiting = pending_change(db, request_id)
+        if waiting:  # a change they walked away from on Stripe's page: this one replaces it
+            await drop_pending(request_id)
+            with Session(engine) as db:
+                if db.get(StayChange, waiting.id).status != "expired":
+                    raise HTTPException(409, "Your last change was just paid, so it's going through. Look at your stay again in a moment.")
         days = await site_api._calendar(home, fresh=True)
         with Session(engine) as db:
             r = db.get(SiteRequest, request_id)
@@ -534,7 +573,7 @@ async def _apply(request_id: str, change_id: str, q: dict) -> dict:
         r = db.get(SiteRequest, request_id)
         ensure_invoice(db, r)
         db.refresh(r)
-    money_words = (f" They paid {money(ch.delta_cents)} more." if ch.delta_cents > 0 else
+    money_words = (f" They paid {money(ch.delta_cents)} more." if ch.delta_cents > 0 and ch.stripe_session else
                    f" {money(back)} refunded to their card." if back else
                    f" The total went from {money(ch.old_total)} to {money(ch.new_total)}." if ch.delta_cents else "")
     hosp = " Hospitable updated." if r.hospitable_id else ""
@@ -551,31 +590,37 @@ async def settle_change(change_id: str) -> None:
             return
         request_id = ch.request_id
     async with lock(request_id):
-        with Session(engine) as db:
-            ch = db.get(StayChange, change_id)
-            if ch.status != "pending_payment":
-                return
-        try:
-            s = await _stripe("GET", f"/checkout/sessions/{ch.stripe_session}")
-        except HTTPException:
+        await _settle_locked(change_id)
+
+
+async def _settle_locked(change_id: str) -> None:
+    """settle_change's work, for a caller already holding the stay's lock."""
+    with Session(engine) as db:
+        ch = db.get(StayChange, change_id)
+        if ch.status != "pending_payment":
             return
-        if s.get("payment_status") == "paid":
-            await record_charge(request_id, str(s.get("payment_intent") or ""), "change")
-            with Session(engine) as db:
-                row = db.get(StayChange, change_id)
-                row.status = "applying"
-                db.add(row)
-                db.commit()
-            try:
-                await _apply(request_id, change_id, json.loads(ch.breakdown))
-            except HTTPException:
-                pass  # already noted and refunded
-        elif s.get("status") == "expired":
-            with Session(engine) as db:
-                row = db.get(StayChange, change_id)
-                row.status = "expired"
-                db.add(row)
-                db.commit()
+        request_id = ch.request_id
+    try:
+        s = await _stripe("GET", f"/checkout/sessions/{ch.stripe_session}")
+    except HTTPException:
+        return
+    if s.get("payment_status") == "paid":
+        await record_charge(request_id, str(s.get("payment_intent") or ""), "change")
+        with Session(engine) as db:
+            row = db.get(StayChange, change_id)
+            row.status = "applying"
+            db.add(row)
+            db.commit()
+        try:
+            await _apply(request_id, change_id, json.loads(ch.breakdown))
+        except HTTPException:
+            pass  # already noted and refunded
+    elif s.get("status") == "expired":
+        with Session(engine) as db:
+            row = db.get(StayChange, change_id)
+            row.status = "expired"
+            db.add(row)
+            db.commit()
 
 
 async def cancel(request_id: str, by: str = "guest") -> dict:
@@ -585,18 +630,23 @@ async def cancel(request_id: str, by: str = "guest") -> dict:
     async with lock(request_id):
         await backfill(request_id)
         with Session(engine) as db:
+            first = cancel_quote(db.get(SiteRequest, request_id), by=by)
+        if not first["allowed"]:
+            raise HTTPException(409, first["why"])
+        await drop_pending(request_id)  # so no change can still be paid for on a cancelled stay
+        with Session(engine) as db:
             r = db.get(SiteRequest, request_id)
             q = cancel_quote(r, by=by)
             if not q["allowed"]:
                 raise HTTPException(409, q["why"])
-            for ch in db.exec(select(StayChange).where(StayChange.request_id == request_id, StayChange.status == "pending_payment")).all():
-                ch.status = "expired"
-                db.add(ch)
-            db.commit()
+        reason = "host-cancel" if by == "host" else "cancel"
+        # A full refund is worked out from what's still paid, so it's right on a retry. A late cancel's amount comes
+        # from the policy, so what an earlier, half-finished try already gave back comes off it.
+        want = q["refund_cents"] if q.get("full") else max(0, q["refund_cents"] - refunded_for(request_id, ("cancel", "host-cancel")))
         back = 0
-        if q["refund_cents"]:
+        if want:
             try:
-                back = await refund(request_id, q["refund_cents"], "host-cancel" if by == "host" else "cancel", f"cancel-{request_id}")
+                back = await refund(request_id, want, reason, f"cancel-{request_id}")
             except HTTPException as e:
                 raise HTTPException(502, f"The refund didn't go through, so your stay is still booked. Try again in a minute. ({e.detail})")
         with Session(engine) as db:
@@ -659,6 +709,18 @@ async def watcher() -> None:
         try:
             with Session(engine) as db:
                 ids = [c.id for c in db.exec(select(StayChange).where(StayChange.status == "pending_payment")).all()]
+                stale = utcnow() - timedelta(minutes=10)
+                stuck = [(c.id, c.request_id, c.breakdown) for c in db.exec(select(StayChange).where(StayChange.status == "applying")).all()
+                         if _aware(c.created_at) < stale]
+            for change_id, request_id, breakdown in stuck:
+                async with lock(request_id):
+                    with Session(engine) as db:
+                        if db.get(StayChange, change_id).status != "applying":
+                            continue
+                    try:  # Hospitable takes the same full update twice without harm, so finishing it again is safe
+                        await _apply(request_id, change_id, json.loads(breakdown))
+                    except HTTPException:
+                        pass  # noted and refunded inside
                 retry = [r.id for r in db.exec(select(SiteRequest).where(SiteRequest.status == "cancelled",
                                                                           SiteRequest.blocked.startswith("cancel-failed"))).all()] if tick % 5 == 0 else []
             for i in ids:
@@ -704,7 +766,7 @@ async def notify(request_id: str, what: str, change: StayChange | None = None, r
     elif what == "changed" and change:
         subject = f"Your stay is changed: {home}, {when}"
         lead = f"Your stay at {home} is now {when}, {change.to_guests} guest{'s' if change.to_guests != 1 else ''}."
-        quote = [f"You paid {money(change.delta_cents)} more." if change.delta_cents > 0 else
+        quote = [f"You paid {money(change.delta_cents)} more." if change.delta_cents > 0 and change.stripe_session else
                  f"{money(refunded)} is on its way back to your card. Refunds take 5 to 10 days to show." if refunded else
                  f"New total {money(change.new_total)}."]
         button = "See your stay"

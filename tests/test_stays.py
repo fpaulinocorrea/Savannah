@@ -171,6 +171,37 @@ def test_hospitable_refusing_a_shorter_stay_refunds_nothing(client):
     assert [k for k, *_ in _ledger(rid)] == ["charge"]
 
 
+def test_a_request_to_book_changes_without_saying_it_was_paid(client):
+    from server.db import delete_setting, set_setting
+    with Session(engine) as db:
+        delete_setting(db, "stripe_key")
+    try:
+        signup(client)
+        rid = book(client, arrival=day(30), departure=day(32), pay=False)
+        assert stay(rid).status == "requested"
+        res = client.post(f"/site/api/stays/{rid}/change", json={"arrival": day(30), "departure": day(33), "guests": 2}).json()
+        assert res["status"] == "applied"
+        assert not any("You paid" in m["text"] for m in mails("ana@example.com"))
+    finally:
+        with Session(engine) as db:
+            set_setting(db, "stripe_key", "sk_test_fakefakefake")
+
+
+def test_dates_felipe_moved_in_hospitable_change_only_through_him(client):
+    import asyncio
+
+    from server import guest_portal
+    signup(client)
+    rid = book(client, arrival=day(30), departure=day(34))
+    hid = stay(rid).hospitable_id
+    fakes.S["reservations"][hid].update(check_in=day(31), check_out=day(35))
+    asyncio.run(guest_portal.hospitable_changed([hid]))
+    s = client.get(f"/site/api/stays/{rid}").json()
+    assert s["arrival"] == day(31) and s["rules"]["dates"] == "none"
+    r = client.post(f"/site/api/stays/{rid}/change", json={"arrival": day(31), "departure": day(36), "guests": 2})
+    assert r.status_code == 409
+
+
 def test_inside_five_days_only_adding_nights_works(client):
     signup(client)
     rid = book(client, arrival=day(3), departure=day(5))
@@ -192,12 +223,25 @@ def test_a_pending_change_holds_its_new_nights(client):
     assert r.status_code == 409
 
 
-def test_two_changes_at_once_are_refused(client):
+def test_a_new_change_replaces_one_left_unpaid(client):
     signup(client)
     rid = book(client, arrival=day(30), departure=day(34))
-    client.post(f"/site/api/stays/{rid}/change", json={"arrival": day(30), "departure": day(37), "guests": 2})
+    first = client.post(f"/site/api/stays/{rid}/change", json={"arrival": day(30), "departure": day(37), "guests": 2}).json()
+    second = client.post(f"/site/api/stays/{rid}/change", json={"arrival": day(30), "departure": day(36), "guests": 2}).json()
+    assert second["status"] == "pay" and second["change"] != first["change"]
+    sid = first["pay_url"].rsplit("/", 1)[-1]
+    assert fakes.S["sessions"][sid]["status"] == "expired"  # the first Stripe page can't take money any more
+    with Session(engine) as db:
+        assert db.get(sm.StayChange, first["change"]).status == "expired"
+
+
+def test_a_change_paid_meanwhile_isnt_replaced(client):
+    signup(client)
+    rid = book(client, arrival=day(30), departure=day(34))
+    first = client.post(f"/site/api/stays/{rid}/change", json={"arrival": day(30), "departure": day(37), "guests": 2}).json()
+    fakes.pay(first["pay_url"].rsplit("/", 1)[-1])
     r = client.post(f"/site/api/stays/{rid}/change", json={"arrival": day(30), "departure": day(36), "guests": 2})
-    assert r.status_code == 409
+    assert r.status_code == 409 and stay(rid).departure == day(37)
 
 
 def test_an_abandoned_change_lets_go(client):
@@ -258,6 +302,29 @@ def test_a_refund_stripe_refuses_leaves_the_stay_booked(client):
     r = client.post(f"/site/api/stays/{rid}/cancel")
     assert r.status_code == 502 and stay(rid).status == "paid" and not _calls("cancel-reservation")
     assert client.post(f"/site/api/stays/{rid}/cancel").json()["refunded_cents"] == total("craftsman", 4)
+
+
+def test_cancelling_closes_a_change_still_waiting_for_payment(client):
+    signup(client)
+    rid = book(client, arrival=day(30), departure=day(34))
+    res = client.post(f"/site/api/stays/{rid}/change", json={"arrival": day(30), "departure": day(37), "guests": 2}).json()
+    client.post(f"/site/api/stays/{rid}/cancel")
+    sid = res["pay_url"].rsplit("/", 1)[-1]
+    assert fakes.S["sessions"][sid]["status"] == "expired"
+    with pytest.raises(Exception):
+        fakes.pay(sid)
+
+
+def test_a_late_cancel_tried_twice_never_gives_back_more_than_the_policy(client):
+    signup(client)
+    rid = book(client, arrival=day(3), departure=day(5))  # inside 5 days: the late policy
+    res = client.post(f"/site/api/stays/{rid}/change", json={"arrival": day(3), "departure": day(7), "guests": 2}).json()
+    _pay_change(client, rid, res)  # two charges now: the booking and the added nights
+    want = client.get(f"/site/api/stays/{rid}/cancel/quote").json()["refund_cents"]
+    fakes.S["fail"].update({"refund": 1, "refund:skip": 1})  # the first refund goes through, the second fails
+    assert client.post(f"/site/api/stays/{rid}/cancel").status_code == 502
+    client.post(f"/site/api/stays/{rid}/cancel")
+    assert sum(c for k, c, _ in _ledger(rid) if k == "refund") == want
 
 
 def test_hospitable_refusing_a_cancel_keeps_nights_closed_and_tells_felipe(client):
