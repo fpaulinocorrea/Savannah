@@ -13,7 +13,7 @@ from sqlmodel import Session, col, select
 
 from . import conviction_fundamentals as fundamentals
 from . import conviction_news as news
-from .conviction import Book, InvSecurity, InvTxn
+from .conviction import Book, InvSecurity, InvTxn, settings
 from .conviction_decisions import background, current_principles, decisions_for, goals, rules
 
 INTENTIONS = ("buy", "add", "trim", "sell", "hold", "pass", "general")
@@ -30,13 +30,43 @@ def _money(cents: int | float | None) -> str:
     return "?" if cents is None else f"${cents / 100:,.0f}"
 
 
+def debt_lines(debts: list[dict], pos: list[dict]) -> list[str]:
+    """What Felipe owes, and for a loan backed by a holding, how far its price is from the warning and liquidation prices."""
+    if not debts:
+        return []
+    out = ["", f"## Debts (total {_money(sum(int(d.get('balance_cents') or 0) for d in debts))}; not in the portfolio total)"]
+    for d in debts:
+        bits = [f"{_money(d.get('balance_cents'))} owed"]
+        if d.get("lender"):
+            bits.append(f"lender {d['lender']}")
+        bits.append(f"rate {d['rate_pct']}%" if d.get("rate_pct") is not None else "rate unknown")
+        t = (d.get("collateral_ticker") or "").upper()
+        if t:
+            qty = d.get("collateral_qty")
+            bits.append(f"collateral {qty} {t}" if qty else f"collateral {t} (amount unknown)")
+            held = next((x for x in pos if (x["ticker"] or "").upper() == t), None)
+            for label in ("warning", "liquidation"):
+                at = d.get(f"{label}_price")
+                if at:
+                    gap = f", {t} is ${held['price']:,.0f}, {(1 - at / held['price']) * 100:.1f}% above it" if held and held["price"] else ""
+                    bits.append(f"{label} at ${at:,.0f}{gap}")
+                else:
+                    bits.append(f"{label} price unknown")
+        if d.get("plan"):
+            bits.append(f"payoff plan: {d['plan']}")
+        out.append(f"- {d.get('name', 'Loan')}: " + "; ".join(bits) + (f" (as of {d['updated_on']})" if d.get("updated_on") else ""))
+    return out
+
+
 def snapshot(db: Session, ticker: str, intention: str) -> str:
     today = date.today()
     p = current_principles(db)
     rl = rules(p.text) if p else []
     book = Book(db, "")
-    pos = [x for x in book.positions() if x["value_cents"] >= 100 and not x["is_cash"]]  # skip cash and dust
-    total = sum(x["value_cents"] for x in pos)
+    allpos = book.positions()
+    pos = [x for x in allpos if x["value_cents"] >= 100 and not x["is_cash"]]  # holdings: no cash, no dust
+    cash = sum(x["value_cents"] for x in allpos if x["is_cash"])  # rule 1 spends it, so Buffet must see it
+    total = sum(x["value_cents"] for x in pos) + cash
     lines = [f"Today is {today.isoformat()}.", f"Felipe wants to talk about: {intention}{' ' + ticker if ticker else ''}.", ""]
     lines.append("## Felipe's principles" + (" (none written yet: tell him to write them on the Principles page)" if not rl else ""))
     lines += [f"{i}. {r}" for i, r in enumerate(rl, 1)]
@@ -46,11 +76,17 @@ def snapshot(db: Session, ticker: str, intention: str) -> str:
     bg = background(p.text) if p else ""
     if bg:
         lines += ["", "## Felipe's background beliefs (context for how he thinks; not rules, never check them by number)", bg]
-    lines += ["", f"## Portfolio (total {_money(total)})"]
+    lines += ["", f"## Portfolio (total {_money(total)}, cash included)"]
+    cfg = settings(db)
+    reserve = int(cfg.get("cash_reserve_cents") or 0)
+    lines.append(f"- Cash: {_money(cash)}, {cash / total * 100 if total else 0:.1f}% of portfolio"
+                 + (f"; {_money(reserve)} of it is the spending reserve, so {_money(cash - reserve)} is spare for opportunities" if reserve
+                    else ", all of it spare (no spending reserve set)"))
     for x in sorted(pos, key=lambda x: -x["value_cents"]):
         avg = f"${x['avg_cost']:,.2f}" if x["avg_cost"] else "?"
         gain = f"{x['gain_pct']}%" if x["gain_pct"] is not None else "?"
         lines.append(f"- {x['ticker'] or x['name']}: {_money(x['value_cents'])}, {x['weight_pct']:.1f}% of portfolio, avg cost {avg}, gain {gain}")
+    lines += debt_lines(cfg.get("debts") or [], pos)
     decs = decisions_for(db)
     lines += ["", "## Past decisions (newest first)"]
     lines += [f"- {d['decided_on']} {d['action'].upper()} {d['ticker']}: {d['rationale'][:160]}"

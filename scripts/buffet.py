@@ -5,6 +5,8 @@
     uv run python scripts/buffet.py news TICKER [--all] [--days N]
     uv run python scripts/buffet.py decide FILE.json        # save a Decision
     uv run python scripts/buffet.py watch TICKER            # add to the news watchlist
+    uv run python scripts/buffet.py reserve DOLLARS         # spending money that must stay in cash
+    uv run python scripts/buffet.py debts FILE.json         # replace the list of debts
     uv run python scripts/buffet.py news-pending [--limit N] [--recent-days N]
     uv run python scripts/buffet.py news-apply FILE.json    # save news labels
 
@@ -15,6 +17,9 @@ INTENTION is buy, add, trim, sell, hold, pass or general. --metrics adds the rul
 decide reads {"ticker", "action", "rationale", "verdict", "checks": [{"rule", "ok", "note"}],
 "broken_rules": [n], "override_reason", "standing", "decided_on"} and saves it as a Decision
 marked "With Buffet".
+
+debts reads [{"name", "balance_cents", "lender", "rate_pct", "collateral_ticker", "collateral_qty",
+"warning_price", "liquidation_price", "plan", "updated_on"}]; only name and balance_cents are required.
 
 news-apply reads [{"id", "sentiment", "importance", "reason"}] and never overwrites labels
 Felipe set himself.
@@ -31,6 +36,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from fastapi import HTTPException  # noqa: E402
 from sqlmodel import Session, func, select  # noqa: E402
 
+from server import conviction as cv  # noqa: E402
 from server import conviction_buffet as b  # noqa: E402
 from server import conviction_news as news  # noqa: E402
 from server.conviction_decisions import DecisionBody, InvDecision, _apply  # noqa: E402
@@ -87,6 +93,16 @@ def main() -> None:
             else:
                 news.watch(db, t, "buffet")
                 print(f"{t} is on the watchlist; the app backfills its news on its next run.")
+        elif cmd == "reserve":
+            dollars = float(sys.argv[2].replace("$", "").replace(",", ""))
+            cv.save_settings(db, {"cash_reserve_cents": round(dollars * 100)})
+            print(f"Spending reserve set to ${dollars:,.0f}.")
+        elif cmd == "debts":
+            debts = json.loads(Path(args[0]).read_text())
+            if not isinstance(debts, list) or any(not d.get("name") or not isinstance(d.get("balance_cents"), int) for d in debts):
+                sys.exit("debts must be a list, each with a name and a whole-number balance_cents")
+            cv.save_settings(db, {"debts": debts})
+            print(f"Saved {len(debts)} debt(s), {sum(d['balance_cents'] for d in debts) / 100:,.0f} dollars owed.")
         elif cmd == "news-pending":
             items = news.pending(db, opt("--limit", 200), opt("--recent-days", None))
             total = db.exec(select(func.count()).select_from(news.InvNews).where(news.InvNews.importance == "")).one()

@@ -393,7 +393,8 @@ KIND_LABEL = {"equity": "Stocks", "etf": "ETFs", "mutual fund": "Funds", "crypto
 
 def settings(db: Session) -> dict:
     raw = get_setting(db, "conviction_settings")
-    base = {"tax_pct": 0.0, "goal_kind": "value", "goal_value_cents": 0, "goal_income_cents": 0, "monthly_topup_cents": 0, "div_growth_pct": 5.0, "price_growth_pct": 5.0, "reinvest": True}
+    base = {"tax_pct": 0.0, "goal_kind": "value", "goal_value_cents": 0, "goal_income_cents": 0, "monthly_topup_cents": 0, "div_growth_pct": 5.0, "price_growth_pct": 5.0, "reinvest": True,
+            "cash_reserve_cents": 0, "debts": []}  # reserve: spending money that must stay in cash; debts: what Plaid doesn't show
     try:
         base.update(json.loads(raw) if raw else {})
     except ValueError:

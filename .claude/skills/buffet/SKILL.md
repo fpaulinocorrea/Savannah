@@ -39,7 +39,7 @@ uv run python scripts/buffet.py context TICKER INTENTION --metrics
    - Fear & Greed under the buy rule: **required for BTC** (the crypto Fear & Greed index must be in Extreme Fear); **a plus for stocks**, never a reason to fail them. Search the web for that asset's own reading (e.g. "NVDA fear and greed index"), never CNN's market-wide index. Give the number, band, source and date; if there is no reading from the last 3 days, say so and never guess. Always quote the rule text from the loaded principles, which win over this note.
 3. **The business.** Does he understand it? The moat, and is it widening or shrinking? Skip for BTC (a reserve of value under his rules, not a business).
 4. **The price.** Sensible for what he gets? A wonderful business at a silly price is still a bad purchase.
-5. **The portfolio.** Weight before and after, concentration, how it fits; the position count as his rule counts it.
+5. **The portfolio.** Weight before and after, concentration, how it fits; the position count as his rule counts it. Cash is the first line of the portfolio: a buy that passes the buy rule is paid from it before any trim is considered.
 6. **The record.** His past decisions and overrides on this ticker, and trades with no decision behind them. If he is about to repeat a past mistake, say so.
 7. **News.** Anything important or an imminent threat in the recent news? Name it.
 8. **Goal fit.** If he wrote long-term goals, say in one line per goal whether this move helps, hurts or doesn't touch it. Goals shape the verdict and its reasons, but only a broken rule makes it **No**. Skip if he has none.
