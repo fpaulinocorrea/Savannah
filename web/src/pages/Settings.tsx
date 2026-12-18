@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { NavLink, Route, Routes } from 'react-router-dom'
 import QRCode from 'qrcode'
-import { Check, Copy, FolderOpen, Globe, KeyRound, LogOut, Smartphone, Zap } from 'lucide-react'
+import { Check, Copy, FolderOpen, Globe, KeyRound, LogOut, Smartphone, Users, Zap } from 'lucide-react'
 import { api, ApiError, timeAgo, type HooksInfo, type SiteInfo, type SystemInfo } from '../api'
 import Connections from '../components/Connections'
 import Properties from './Properties'
@@ -83,7 +83,7 @@ export default function Settings({ onSignOut }: { onSignOut: () => void }) {
           </div>
           <Routes>
             <Route index element={general} />
-            <Route path="connections" element={<><Connections /><InstantAlerts /><WebsiteSettings /></>} />
+            <Route path="connections" element={<><Connections /><InstantAlerts /><WebsiteSettings /><GuestSignIn /></>} />
             <Route path="properties" element={<Properties />} />
           </Routes>
         </div>
@@ -211,6 +211,85 @@ function InstantAlerts() {
 }
 
 const dollars = (c: number) => (c / 100).toFixed(2).replace(/\.00$/, '')
+
+/** Guest accounts on the website: Google sign-in keys, what invoices say about you, and who has an account. */
+function GuestSignIn() {
+  const [info, setInfo] = useState<SiteInfo | null>(null)
+  const [clientId, setClientId] = useState('')
+  const [secret, setSecret] = useState('')
+  const [business, setBusiness] = useState('')
+  const [address, setAddress] = useState('')
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
+  const [busy, setBusy] = useState(false)
+  const fill = (x: SiteInfo) => { setInfo(x); setClientId(x.google_client_id); setBusiness(x.invoice.business); setAddress(x.invoice.address) }
+  useEffect(() => { api.site().then(fill).catch(() => {}) }, [])
+
+  async function save(e: FormEvent) {
+    e.preventDefault()
+    setBusy(true); setMsg(null)
+    try {
+      const body: Parameters<typeof api.saveSite>[0] = { google_client_id: clientId.trim(), invoice_business: business, invoice_address: address }
+      if (secret.trim()) body.google_client_secret = secret.trim()
+      fill(await api.saveSite(body))
+      setSecret('')
+      setMsg({ ok: true, text: 'Saved.' })
+    } catch (err) {
+      setMsg({ ok: false, text: (err as ApiError).message })
+    }
+    setBusy(false)
+  }
+
+  async function removeGoogle() {
+    setBusy(true)
+    try { fill(await api.saveSite({ google_client_id: '', google_client_secret: '' })) } catch { /* the panel shows the real state */ }
+    setBusy(false)
+  }
+
+  if (!info) return null
+  const redirect = `https://${info.host || 'your-site'}/auth/google/callback`
+  return (
+    <section className="panel">
+      <h2><Users size={20} aria-hidden="true" /> Guest accounts</h2>
+      <p>Guests sign in on the website to see their stays, change or cancel them, and get receipts and invoices. Email and password always work; Google shows up once its keys are saved here.</p>
+      <form className="site-form" onSubmit={save} noValidate>
+        <label className="field">
+          <span>Google Client ID {info.google && <span className="chip chip-good">Saved</span>}</span>
+          <input value={clientId} onChange={(e) => setClientId(e.target.value)} placeholder="123456789-abc.apps.googleusercontent.com" autoComplete="off" />
+        </label>
+        <label className="field">
+          <span>Google client secret</span>
+          <input type="password" autoComplete="off" value={secret} onChange={(e) => setSecret(e.target.value)} placeholder={info.google ? 'Saved. Paste a new one to replace it.' : 'GOCSPX-...'} />
+          <span className="muted small">From Google Cloud, project South Pearl, Clients. The redirect address there must be {redirect}</span>
+        </label>
+        <label className="field">
+          <span>Business name on invoices <span className="muted small">(optional)</span></span>
+          <input value={business} onChange={(e) => setBusiness(e.target.value)} placeholder={info.brand} />
+        </label>
+        <label className="field">
+          <span>Mailing address on invoices <span className="muted small">(optional)</span></span>
+          <input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Englewood, Colorado" />
+          <span className="muted small">Without one, invoices say Englewood, Colorado. Guests see it, so leave the street number out unless you want it there.</span>
+        </label>
+        {msg && <p className={msg.ok ? 'success' : 'error'} role="status">{msg.text}</p>}
+        <div className="row-actions">
+          <button className="btn" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
+          {info.google && <button type="button" className="btn" disabled={busy} onClick={removeGoogle}>Turn off Google sign-in</button>}
+        </div>
+      </form>
+      <p className="small"><strong>{info.accounts.total}</strong> guest account{info.accounts.total === 1 ? '' : 's'}</p>
+      {info.accounts.recent.length > 0 && (
+        <ul className="site-recent">
+          {info.accounts.recent.map((a) => (
+            <li key={a.email}>
+              <strong>{a.name || a.email}</strong>{' '}
+              <span className="muted small">{a.email}{a.verified ? '' : ', email not confirmed yet'}, {a.ways.join(' and ') || 'no sign-in'}, {a.stays} stay{a.stays === 1 ? '' : 's'}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  )
+}
 
 /** The guest website: its address, Stripe, fees and tax. Questions and bookings land in Guests. */
 function WebsiteSettings() {

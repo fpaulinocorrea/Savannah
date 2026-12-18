@@ -13,7 +13,7 @@
   const coarse = matchMedia('(pointer: coarse)').matches;
   const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  const state = { home: 'craftsman', cal: {}, info: null, inDay: null, outDay: null, quote: null };
+  const state = { home: 'craftsman', cal: {}, info: null, inDay: null, outDay: null, quote: null, me: null };
 
   // ---------- helpers ----------
   const api = async (path, body) => {
@@ -39,26 +39,8 @@
   const days = () => state.cal[state.home] || [];
   const byDate = () => Object.fromEntries(days().map((d) => [d.date, d]));
 
-  // ---------- minimum stays ----------
-  // Hospitable gives each day its own minimum stay and check-in/out closures. A free night only
-  // counts as open when some real stay could include it: a 1-night gap under a 2-night minimum can't be booked.
-  function stays(ds) {
-    const free = ds.map((d) => d.available && d.price > 0);
-    const canLeave = (k) => k >= ds.length || !ds[k].no_checkout;
-    ds.forEach((d) => { d.start = false; d.open = false; });
-    for (let i = 0; i < ds.length; i++) {
-      if (!free[i] || ds[i].no_checkin) continue;
-      let end = i; // the run of free nights from i
-      while (end + 1 < ds.length && free[end + 1]) end++;
-      const need = Math.max(1, ds[i].min_stay || 1);
-      let lastOut = -1; // the latest check-out morning that makes a valid stay from i
-      for (let k = i + need; k <= end + 1; k++) if (canLeave(k)) lastOut = k;
-      if (lastOut < 0) continue;
-      ds[i].start = true;
-      for (let j = i; j < lastOut; j++) ds[j].open = true;
-    }
-    return ds;
-  }
+  // minimum stays and which nights are open: shared with the guest portal (strip.js)
+  const stays = window.SPStrip.stays;
 
   // ---------- the two homes ----------
   function fillRows() {
@@ -79,38 +61,7 @@
     const strip = $('[data-strip]');
     const ds = days().slice(0, STRIP_DAYS);
     if (!ds.length) return;
-    const prices = ds.filter((d) => d.open).map((d) => d.price);
-    // one minimum for every night: say it once in the legend; otherwise mark each night that has one
-    const mins = new Set(ds.filter((d) => d.start).map((d) => d.min_stay || 1));
-    const same = mins.size === 1 ? [...mins][0] : 0;
-    const note = $('[data-min-note]');
-    const marked = !same && [...mins].some((m) => m > 1);
-    const example = Math.max(...mins, 0);
-    note.hidden = !(same > 1 || marked);
-    note.innerHTML = same > 1 ? `${same}-night minimum` : marked ? `<b>${example}+</b> minimum nights from that day` : '';
-    const lo = Math.min(...prices, Infinity), hi = Math.max(...prices, 0);
-    const frag = document.createDocumentFragment();
-    ds.forEach((d, i) => {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'night';
-      b.dataset.date = d.date;
-      const dt = parse(d.date);
-      const pct = hi > lo ? 30 + ((d.price - lo) / (hi - lo)) * 70 : 70;
-      b.style.setProperty('--h', `${Math.round(pct)}%`);
-      b.style.setProperty('--i', Math.min(i, 40));
-      const first = i === 0 || dt.getDate() === 1;
-      const price = d.open ? money(d.price, false).replace('.00', '') : '';
-      // when some nights carry a minimum, every night keeps the row so the bars stay level
-      const min = marked ? `<i class="night__min">${d.start && d.min_stay > 1 ? `${d.min_stay}+` : ''}</i>` : '';
-      b.innerHTML = `${first ? `<span class="night__month" aria-hidden="true">${dt.toLocaleDateString(undefined, { month: 'long' })}</span>` : ''}<span class="night__col"><span class="night__price" aria-hidden="true" data-price="${price}">${price}</span><span class="night__bar"></span></span><span class="night__day" aria-hidden="true">${dt.toLocaleDateString(undefined, { weekday: 'narrow' })}<b>${dt.getDate()}</b>${min}</span>`;
-      const say = !d.open ? (d.available ? 'not available, the gap is shorter than the minimum stay' : 'taken')
-        : `${money(d.price, false)} a night${d.start && d.min_stay > 1 ? `, stays from this night are ${d.min_stay} nights or more` : ''}`;
-      b.setAttribute('aria-label', `${long(d.date)}, ${say}`);
-      if (!d.open) b.setAttribute('aria-disabled', 'true');
-      frag.append(b);
-    });
-    strip.replaceChildren(frag);
+    window.SPStrip.draw(strip, ds, { note: $('[data-min-note]') });
     // start a couple of nights before the first open one, so a booked week doesn't hide the rest
     const firstOpen = ds.findIndex((d) => d.start);
     strip.scrollLeft = firstOpen > 3 ? strip.children[firstOpen - 2].offsetLeft - 8 : 0;
@@ -173,16 +124,7 @@
 
   function paint() {
     const need = state.inDay ? Math.max(1, (byDate()[state.inDay] || {}).min_stay || 1) : 1;
-    $$('.night').forEach((b) => {
-      const dt = b.dataset.date;
-      const inRange = state.inDay && (state.outDay ? dt >= state.inDay && dt < state.outDay : dt >= state.inDay && dt < addDays(state.inDay, need));
-      const isOut = !!state.outDay && dt === state.outDay;
-      b.classList.toggle('is-in', !!inRange);
-      b.classList.toggle('is-out', isOut);
-      b.setAttribute('aria-pressed', inRange ? 'true' : 'false');
-      const tag = $('.night__price', b);
-      tag.textContent = isOut ? 'Out' : tag.dataset.price;
-    });
+    window.SPStrip.mark($('[data-strip]'), { inDay: state.inDay, outDay: state.outDay, need });
     const sum = $('[data-sum]'), go = $('[data-open-book]'), foot = $('[data-foot]'), dockSum = $('[data-dock-sum]');
     const name = NAMES[state.home];
     if (state.inDay && state.outDay) {
@@ -213,6 +155,8 @@
       live.textContent = 'Live calendar';
       live.classList.add('is-live');
       fillRows();
+      const wanted = new URLSearchParams(location.search).get('home');
+      if (wanted === 'cottage' || wanted === 'craftsman') { state.home = wanted; $(`#h-${wanted}`).checked = true; }
       drawStrip();
       if (info.booking === 'request') {
         $('[data-b-pay]').textContent = 'Send booking request';
@@ -331,6 +275,33 @@
   // ---------- the booking sheet ----------
   const sheet = $('[data-book]');
 
+  // A signed-in guest with a confirmed email books as themselves: no name or email to type again.
+  function fillGuest() {
+    const me = state.me, who = $('[data-b-who]');
+    const known = !!(me && me.signed_in && me.verified && me.first_name && me.last_name);
+    if (known) {
+      $('#b-first').value = me.first_name; $('#b-last').value = me.last_name; $('#b-email').value = me.email;
+      if (me.phone && !$('#b-phone').value) $('#b-phone').value = me.phone;
+      who.innerHTML = '';
+      const b = document.createElement('strong');
+      b.textContent = `${me.first_name} ${me.last_name}`;
+      const a = document.createElement('a');
+      a.href = 'account/profile';
+      a.textContent = 'Change your details';
+      who.append('Booking as ', b, ', ', me.email, '. ', a);
+    }
+    who.hidden = !known;
+    $('[data-b-names]').hidden = known;
+    $('#b-email').closest('.field').hidden = known;
+    $('#b-phone').closest('.field').hidden = known && !!me.phone;
+  }
+
+  async function loadMe() {
+    try { state.me = await api('me'); } catch { return; }
+    const link = $('[data-acct]');
+    if (state.me.signed_in) { link.textContent = 'Your stays'; link.href = 'account'; }
+  }
+
   async function openSheet() {
     if (!state.inDay || !state.outDay) { toPlan(); return; }
     const home = state.info.homes[state.home];
@@ -343,6 +314,7 @@
     sel.replaceChildren(...Array.from({ length: home.sleeps }, (_, i) => new Option(`${i + 1} guest${i ? 's' : ''}`, i + 1)));
     sel.value = String(Math.min(prev, home.sleeps));
     $('[data-b-help]').textContent = '';
+    fillGuest();
     sheet.showModal();
     await refreshQuote();
   }
@@ -482,4 +454,5 @@
 
   load();
   loadReviews();
+  loadMe();
 })();

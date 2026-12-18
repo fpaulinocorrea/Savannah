@@ -11,7 +11,7 @@ DB_PATH = DATA_DIR / "savannah.db"
 CONVERSATIONS_DIR = DATA_DIR / "conversations"  # past guest chats (Phase 2)
 ATTACHMENTS_DIR = DATA_DIR / "attachments"  # photos guests send in chat
 
-WEB_DIR = ROOT / "web" / "dist"  # the built screens
+WEB_DIR = Path(os.environ.get("SAVANNAH_WEB_DIR", ROOT / "web" / "dist"))  # the built screens (a test copy can use its own)
 IMPORTS_DIR = ROOT / "imports"  # drop QuickBooks exports here
 
 HOST = os.environ.get("SAVANNAH_HOST", "0.0.0.0")  # 0.0.0.0 = reachable from your phone on Wi-Fi

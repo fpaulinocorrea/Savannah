@@ -354,16 +354,16 @@ def _note(r: SiteRequest) -> str:
     return f"Booking {when} for {total}: waiting for payment."
 
 
-def _land(r: SiteRequest, text: str = "", note: str = "") -> None:
+def _land(r: SiteRequest, text: str = "", note: str = "", note_by_host: bool = False) -> None:
     """Write or update the conversation in Guests, and suggest a reply when the guest wrote.
     `note` adds one more line from Savannah (a change, a cancellation)."""
     from . import guestbook
     guestbook.mark_stale()  # the guest list picks up the visitor within minutes
     convo = conversations.load(r.id)
     msgs = convo["messages"] if convo else []
-    for line in (_note(r), note):
+    for line, role in ((_note(r), "guest"), (note, "host" if note_by_host else "guest")):
         if line and not any(m.get("system") and m["body"] == line for m in msgs):
-            msgs.append({"id": f"{r.id}-n{len(msgs)}", "role": "guest", "system": True, "body": line, "at": utcnow().isoformat()})
+            msgs.append({"id": f"{r.id}-n{len(msgs)}", "role": role, "system": True, "body": line, "at": utcnow().isoformat()})
     if text:
         msgs.append({"id": f"{r.id}-g{len(msgs)}-{secrets.token_hex(3)}", "role": "guest", "body": text, "at": utcnow().isoformat()})
     summary = _summary(r)
@@ -455,7 +455,8 @@ async def _checkout(r: SiteRequest, key: str, base: str, customer: str = "") -> 
     q = json.loads(r.breakdown)
     data = {
         "mode": "payment",
-        "success_url": f"{base}booked?t={r.token}",
+        # a signed-in guest lands on the stay in their account; anyone else on the stay's private page
+        "success_url": f"{base}account/stays/{r.id}" if r.account_id else f"{base}booked?t={r.token}",
         "cancel_url": f"{base}booked?t={r.token}&back=1",
         "client_reference_id": r.id,
         "metadata[request]": r.id,
@@ -815,6 +816,7 @@ async def thread(t: str):
         q = json.loads(r.breakdown) if r.breakdown else None
         return {
             "first_name": r.first_name, "kind": r.kind, "status": r.status, "home": HOMES.get(r.home, {}).get("name", ""),
+            "in_account": bool(r.account_id),
             "arrival": r.arrival, "departure": r.departure, "guests": r.guests, "quote": q,
             "messages": [{"from": "host" if m["role"] == "host" else "you", "body": m["body"], "at": m["at"]}
                          for m in convo["messages"] if not m.get("system")],

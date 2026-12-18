@@ -69,6 +69,7 @@ class StayChange(SQLModel, table=True):
     delta_cents: int
     breakdown: str = ""
     stripe_session: str = ""
+    pay_url: str = ""  # Stripe's page for the difference, while it's open
     status: str = Field(default="pending_payment", index=True)  # pending_payment | applied | failed | expired
     error: str = ""
     created_at: datetime = Field(default_factory=utcnow)
@@ -486,7 +487,7 @@ async def _checkout_difference(request_id: str, change_id: str, q: dict, base: s
         raise
     with Session(engine) as db:
         row = db.get(StayChange, ch.id)
-        row.stripe_session = s["id"]
+        row.stripe_session, row.pay_url = s["id"], s.get("url") or ""
         db.add(row)
         db.commit()
     return s["url"]
@@ -611,7 +612,8 @@ async def cancel(request_id: str, by: str = "guest") -> dict:
         free = " (no charge had been made)" if not q["refund_cents"] and q.get("nothing_paid") else ""
         hosp = (" Cancelled in Hospitable too." if r.blocked == "cancelled" else
                 f" Hospitable didn't take the cancellation ({r.blocked.removeprefix('cancel-failed: ')}), so the nights are still closed there: cancel it in Hospitable." if r.blocked.startswith("cancel-failed") else "")
-        site_api._land(r, note=f"{who} the stay {_span(r.arrival, r.departure)} on the website. {money(back)} refunded{free}.{hosp}")
+        site_api._land(r, note=f"{who} the stay {_span(r.arrival, r.departure)} on the website. {money(back)} refunded{free}.{hosp}",
+                       note_by_host=by == "host")
         await notify(request_id, "cancelled", refunded=back)
         return {"status": "cancelled", "refunded_cents": back}
 

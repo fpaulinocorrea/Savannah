@@ -8,6 +8,8 @@
 .talk__stay { display: grid; gap: var(--space-lg); position: sticky; top: var(--space-xl); }
 .talk__title { font-size: var(--text-display-s); max-width: 14ch; }
 .talk__lead { color: var(--color-ink-2); }
+.talk__keep { display: grid; justify-items: start; gap: var(--space-sm); padding: var(--space-md); border-radius: var(--radius-inner); background: var(--row-on); }
+.talk__keep p { color: var(--color-ink-2); font-size: var(--text-sm); }
 .talk__facts { margin: 0; border-top: var(--rule-hair) solid var(--color-rule); }
 .talk__facts > div { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: var(--space-md); padding-block: var(--space-sm); border-bottom: var(--rule-hair) solid var(--color-rule); }
 .talk__facts dt { color: var(--color-muted); font-size: var(--text-sm); }

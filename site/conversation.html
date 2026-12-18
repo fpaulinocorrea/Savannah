@@ -8,8 +8,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Wix+Madefor+Display:wght@400;500;600&family=Wix+Madefor+Text:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="site.css?v=20261218b">
-<link rel="stylesheet" href="conversation.css?v=20261218b">
+<link rel="stylesheet" href="site.css?v=20261219a">
+<link rel="stylesheet" href="conversation.css?v=20261219a">
 <script>document.documentElement.classList.add('js');</script>
 </head>
 <body class="talk">
@@ -21,6 +21,10 @@
     <h1 id="stay-title" class="talk__title" data-title>Your conversation with Felipe</h1>
     <p class="lead talk__lead" data-lead>Loading</p>
     <dl class="talk__facts" data-facts hidden></dl>
+    <div class="talk__keep" data-keep hidden>
+      <p>Keep this stay in an account to change or cancel it yourself, and see its receipt and invoice.</p>
+      <a class="btn btn--ghost" href="signin?new=1" data-keep-link>Keep it in an account</a>
+    </div>
   </section>
   <section class="talk__chat glass" aria-label="Messages">
     <ol class="talk__msgs" data-msgs aria-live="polite"></ol>
@@ -32,6 +36,6 @@
     </form>
   </section>
 </main>
-<script src="conversation.js?v=20261218d" defer></script>
+<script src="conversation.js?v=20261219a" defer></script>
 </body>
 </html>

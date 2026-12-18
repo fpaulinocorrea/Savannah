@@ -30,6 +30,11 @@ def _mine(db: Session, acct: ga.GuestAccount, request_id: str) -> SiteRequest:
     return r
 
 
+def _local(at) -> str:
+    """A stored time as the date in Denver, where the homes are."""
+    return sm._aware(at).astimezone(sm.TZ).date().isoformat()
+
+
 def _no_store(response: Response) -> None:
     response.headers["Cache-Control"] = "no-store"
 
@@ -61,7 +66,8 @@ def _row(db: Session, r: SiteRequest) -> dict:
         "guests": r.guests, "state": _state(r, pending), "total_cents": r.amount_cents, "paid_cents": r.paid_cents,
         "refunded_cents": r.refunded_cents, "invoice": r.invoice_number, "code": r.hospitable_code,
         "pending": {"id": pending.id, "arrival": pending.to_arrival, "departure": pending.to_departure,
-                    "delta_cents": pending.delta_cents, "created_at": pending.created_at.isoformat()} if pending else None,
+                    "delta_cents": pending.delta_cents, "created_at": sm._aware(pending.created_at).isoformat(),
+                    "pay_url": pending.pay_url} if pending else None,
     }
 
 
@@ -282,16 +288,27 @@ async def billing(response: Response, acct: ga.GuestAccount = Depends(ga.require
             res = await sm._stripe("GET", f"/customers/{customer}/payment_methods?type=card")
             cards = [{"id": m["id"], "brand": str((m.get("card") or {}).get("brand") or "card").title(),
                       "last4": (m.get("card") or {}).get("last4", ""), "exp": f"{(m.get('card') or {}).get('exp_month', ''):0>2}/{str((m.get('card') or {}).get('exp_year', ''))[-2:]}"}
-                     for m in res.get("data") or []]
+                     for m in _one_per_card(res.get("data") or [])]
         except HTTPException:
             cards = None
     return {
         "payments": [{"id": p.id, "kind": p.kind, "amount_cents": p.amount_cents, "stay": names.get(p.request_id, ""),
                       "stay_id": p.request_id, "receipt": p.receipt_url, "card": p.card, "reason": p.reason,
-                      "status": p.status, "at": p.created_at.isoformat()} for p in pays],
+                      "status": p.status, "at": sm._aware(p.created_at).isoformat()} for p in pays],
         "invoices": invoices, "cards": cards,
         "bill": {"name": acct.bill_name, "company": acct.bill_company, "address": acct.bill_address},
     }
+
+
+def _one_per_card(methods: list[dict]) -> list[dict]:
+    seen, out = set(), []
+    for m in methods:
+        c = m.get("card") or {}
+        key = c.get("fingerprint") or (c.get("brand"), c.get("last4"), c.get("exp_month"), c.get("exp_year"))
+        if key not in seen:
+            seen.add(key)
+            out.append(m)
+    return out
 
 
 @router.delete("/site/api/billing/cards/{pm}")
@@ -331,7 +348,7 @@ async def invoice(number: str, response: Response, acct: ga.GuestAccount = Depen
         refunded = sum(p.amount_cents for p in pays if p.kind == "refund")
         paid = sum(p.amount_cents for p in pays if p.kind == "charge")
         return {
-            "number": r.invoice_number, "issued": (r.created_at.date().isoformat()), "status": r.status,
+            "number": r.invoice_number, "issued": _local(r.created_at), "status": r.status,
             "seller": {"name": s["brand"], "business": s["invoice"]["business"], "address": s["invoice"]["address"] or "Englewood, Colorado",
                        "host": "Felipe", "registration": "STR-R2026-001", "web": site_host()},
             "bill_to": bill_to,
@@ -339,8 +356,8 @@ async def invoice(number: str, response: Response, acct: ga.GuestAccount = Depen
                      "nights": len(nights), "code": r.hospitable_code},
             "nights": lines, "cleaning_cents": int(q.get("cleaning_cents") or 0), "tax_percent": q.get("tax_percent", 0),
             "taxes_cents": int(q.get("taxes_cents") or 0), "total_cents": r.amount_cents,
-            "cancelled_at": r.cancelled_at.date().isoformat() if r.cancelled_at else "",
-            "payments": [{"kind": p.kind, "amount_cents": p.amount_cents, "at": p.created_at.date().isoformat(), "card": p.card,
+            "cancelled_at": _local(r.cancelled_at) if r.cancelled_at else "",
+            "payments": [{"kind": p.kind, "amount_cents": p.amount_cents, "at": _local(p.created_at), "card": p.card,
                           "reason": p.reason} for p in pays],
             "paid_cents": paid, "refunded_cents": refunded,
             "balance_cents": (0 if r.status == "cancelled" or r.status == "requested" else r.amount_cents - (paid - refunded)),

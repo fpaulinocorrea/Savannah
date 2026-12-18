@@ -39,6 +39,13 @@
       facts.innerHTML = rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');
       facts.hidden = false;
     }
+    // a booked stay can join the guest's account, where they can change or cancel it
+    const keep = document.querySelector('[data-keep]');
+    if (keep && d.kind === 'booking' && !d.in_account && ['paid', 'confirmed', 'requested'].includes(d.status)) {
+      const next = `account?claim=${encodeURIComponent(token)}`;
+      keep.querySelector('[data-keep-link]').href = `signin?new=1&next=${encodeURIComponent(next)}`;
+      keep.hidden = false;
+    }
     const list = $('[data-msgs]');
     if (d.messages.length !== lastCount) {
       lastCount = d.messages.length;

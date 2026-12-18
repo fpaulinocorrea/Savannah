@@ -546,6 +546,7 @@ function ConversationView({ id, claudeReady, onChanged, listActs }: { id: string
             : <button className="btn btn-small" onClick={() => act('archive')} title="Archive"><Archive size={15} aria-hidden="true" /> <span>Archive</span></button>}
       </div>
       {r.platform === 'website' && r.status === 'request to book' && <ConfirmBooking id={r.id} onDone={() => { load(false); onChanged() }} />}
+      {r.platform === 'website' && (r.status === 'confirmed' || r.status === 'request to book') && <CancelBooking id={r.id} onDone={() => { load(false); onChanged() }} />}
       {c.scheduled && <SchedStrip s={c.scheduled} reservationId={r.id} onInsert={setInserted} onDone={() => { load(false); onChanged() }} />}
       </div>
 
@@ -571,6 +572,36 @@ function ConversationView({ id, claudeReady, onChanged, listActs }: { id: string
 
       <ReplyBox key={id} convo={c} claudeReady={claudeReady} inserted={inserted} onChange={(x) => { setC(x); onChanged() }} reload={() => { load(false); onChanged() }} />
     </article>
+  )
+}
+
+/** Cancel a website stay from here: the guest gets everything back, and Hospitable cancels it too.
+ *  (Cancelling in Hospitable alone wouldn't refund anyone.) Asks once before doing it. */
+function CancelBooking({ id, onDone }: { id: string; onDone: () => void }) {
+  const [asking, setAsking] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState('')
+  async function go() {
+    setBusy(true); setMsg('')
+    try {
+      const x = await api.cancelSiteBooking(id)
+      setMsg(x.refunded_cents ? `Cancelled. $${(x.refunded_cents / 100).toFixed(2)} refunded to the guest.` : 'Cancelled. Nothing had been charged.')
+      setAsking(false)
+      onDone()
+    } catch (e) {
+      setMsg(e instanceof ApiError ? e.message : 'Couldn’t cancel. Try again.')
+    } finally { setBusy(false) }
+  }
+  return (
+    <div className="sched-strip">
+      {!asking && <button className="btn btn-small" onClick={() => setAsking(true)}><X size={15} aria-hidden="true" /> <span>Cancel and refund in full</span></button>}
+      {asking && <>
+        <span className="small">Cancel this stay and refund the guest everything they paid? This can’t be undone.</span>
+        <button className="btn btn-small" onClick={go} disabled={busy} aria-busy={busy}><span>{busy ? 'Cancelling…' : 'Yes, cancel and refund'}</span></button>
+        <button className="btn btn-small" onClick={() => setAsking(false)} disabled={busy}><span>Keep it</span></button>
+      </>}
+      {msg && <p className="small" role="status">{msg}</p>}
+    </div>
   )
 }
 

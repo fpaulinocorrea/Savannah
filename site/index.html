@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Wix+Madefor+Display:wght@400;500;600&family=Wix+Madefor+Text:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="preload" as="image" href="photos/red-rocks-1400.jpg" imagesrcset="photos/red-rocks-800.jpg 800w, photos/red-rocks-1400.jpg 1400w, photos/red-rocks-2400.jpg 2400w" imagesizes="100vw">
-<link rel="stylesheet" href="site.css?v=20261218b">
+<link rel="stylesheet" href="site.css?v=20261219a">
 <script>document.documentElement.classList.add('js');</script>
 </head>
 <body>
@@ -25,6 +25,7 @@
       <li><a href="#reviews">Reviews</a></li>
       <li><a href="#ask">Ask Felipe</a></li>
     </ul>
+    <a class="nav__acct" href="signin" data-acct>Sign in</a>
     <a class="btn btn--small" href="#plan" data-to-plan>Book</a>
   </nav>
 </header>
@@ -260,6 +261,8 @@
         <li><a href="#cottage">The Cottage</a></li>
         <li><a href="#ask">Ask Felipe</a></li>
         <li><a href="#plan" data-to-plan>Book your nights</a></li>
+        <li><a href="account">Your stays</a></li>
+        <li><a href="privacy">Privacy</a></li>
       </ul>
     </div>
     <p class="foot__small">Englewood short-term rental registration STR-R2026-001. Photographs from the homes’ own listings. Reviews from guests’ Airbnb stays. Payments by Stripe.</p>
@@ -293,7 +296,8 @@
       <table class="bill num" data-bill aria-live="polite"><tbody></tbody></table>
     </div>
     <form class="book__form form" data-b-form novalidate>
-      <div class="form__pair">
+      <p class="book__who" data-b-who hidden></p>
+      <div class="form__pair" data-b-names>
         <div class="field"><label for="b-first">First name</label><input id="b-first" name="first_name" autocomplete="given-name" required aria-describedby="b-first-err"><p class="field__err" id="b-first-err"></p></div>
         <div class="field"><label for="b-last">Last name</label><input id="b-last" name="last_name" autocomplete="family-name" required aria-describedby="b-last-err"><p class="field__err" id="b-last-err"></p></div>
       </div>
@@ -315,6 +319,7 @@
 
 <script>window.hallmarkSlots = (m) => { for (const [k, v] of Object.entries(m)) { const s = document.querySelector(`[data-slot="${k}"]`); if (!s) continue; const im = new Image(); im.src = typeof v === 'string' ? v : v.src; im.alt = (typeof v === 'object' && v.alt) || s.dataset.alt || ''; s.querySelectorAll(':scope > img').forEach((o) => o.remove()); s.prepend(im); } };
 document.querySelectorAll('[data-slot] img').forEach((i) => { if (i.complete && !i.naturalWidth) i.remove(); else i.addEventListener('error', () => i.remove(), { once: true }); });</script>
-<script src="site.js?v=20261218d" defer></script>
+<script src="strip.js?v=20261219a" defer></script>
+<script src="site.js?v=20261219a" defer></script>
 </body>
 </html>

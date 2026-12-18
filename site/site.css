@@ -11,8 +11,8 @@
 /* Hallmark · waive 77 · the reviews band holds one guest's words at section size beside both Airbnb ratings · a quote set large is the statement, and more quotes broke the screen word budget */
 /* Hallmark · dismissed 58 · 82 to 84 words where the reviews quote and the booking terms share a window, under the 95 limit */
 /* swap: Catalogue's grid of cards became the two homes as rows in the hero's glass, since two items make a thin grid */
-@import url("./tokens.css?v=20261218b");
-@import url("./base.css?v=20261218b");
+@import url("./tokens.css?v=20261219a");
+@import url("./base.css?v=20261219a");
 
 :root {
   --nav-h: 64px;
@@ -57,6 +57,15 @@
 .nav__links a:hover { background: var(--row-hover); color: var(--color-ink); }
 .nav__links a:focus-visible, .nav__mark:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; border-radius: var(--radius-pill); }
 @media (max-width: 52rem) { .nav__links { display: none; } .nav__pill { gap: var(--space-md); } }
+/* the way into the guest portal: Sign in, or Your stays once signed in; it stays on phones */
+.nav__acct { display: inline-flex; align-items: center; min-height: 44px; margin-left: auto; padding: 0 var(--space-sm); border-radius: var(--radius-pill); color: var(--color-ink-2); font-size: var(--text-sm); text-decoration: none; white-space: nowrap; transition: background-color var(--dur-short) var(--ease-out), color var(--dur-short) var(--ease-out); }
+.nav__acct:hover { background: var(--row-hover); color: var(--color-ink); }
+.nav__acct:active { background: var(--row-on); }
+.nav__acct:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+.nav__pill .nav__acct + .btn { margin-left: 0; }
+.book__who { padding: var(--space-sm) var(--space-md); border-radius: var(--radius-inner); background: var(--row-on); color: var(--color-ink-2); font-size: var(--text-sm); }
+.book__who strong { color: var(--color-ink); font-weight: 600; }
+.book__who a { color: var(--color-accent-hi); }
 
 /* ---------- hero: Ledge over the hour ---------- */
 .hero { position: relative; isolation: isolate; min-height: calc(100 * var(--svh)); display: flex; align-items: flex-end; padding-block: calc(var(--nav-h) + var(--space-3xl)) var(--space-2xl); }

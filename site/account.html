@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<base href="/">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Your stays, South Pearl</title>
+<meta name="description" content="Your stays with South Pearl: bookings, payments, invoices, and changing or cancelling a stay.">
+<meta name="theme-color" content="#16171f">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Wix+Madefor+Display:wght@400;500;600&family=Wix+Madefor+Text:wght@400;500;600&family=Roboto:wght@500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="account.css?v=20261219a">
+<script>document.documentElement.classList.add('js');</script>
+</head>
+<body class="portal">
+<a class="skip" href="#main">Skip to the page</a>
+<header class="nav" data-nav>
+  <nav class="nav__pill" aria-label="Your account">
+    <a class="nav__mark" href="./">South Pearl</a>
+    <ul class="nav__links portal__links">
+      <li><a href="account" data-route="stays">Your stays</a></li>
+      <li><a href="account/billing" data-route="billing">Billing</a></li>
+      <li><a href="account/profile" data-route="profile">Your details</a></li>
+    </ul>
+    <a class="btn btn--small" href="./#plan">Book</a>
+    <details class="who" data-who hidden>
+      <summary aria-label="Your account" data-initial>?</summary>
+      <div class="who__menu">
+        <p class="who__name" data-who-name></p>
+        <a class="who__phone" href="account">Your stays</a>
+        <a class="who__phone" href="account/billing">Billing</a>
+        <a class="who__phone" href="account/profile">Your details</a>
+        <button type="button" data-signout>Sign out</button>
+      </div>
+    </details>
+  </nav>
+</header>
+<main class="container portal__main" id="main" tabindex="-1">
+  <div data-view aria-busy="true">
+    <span class="skel"></span><span class="skel"></span>
+  </div>
+</main>
+<footer class="portal__foot container">
+  <a href="./">Home</a>
+  <a href="./#ask">Ask Felipe</a>
+  <a href="privacy">Privacy</a>
+</footer>
+<script src="strip.js?v=20261219a" defer></script>
+<script src="account.js?v=20261219a" defer></script>
+</body>
+</html>

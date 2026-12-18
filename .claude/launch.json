@@ -23,6 +23,17 @@
         "dev"
       ],
       "port": 5173
+    },
+    {
+      "name": "portal-test",
+      "runtimeExecutable": "uv",
+      "runtimeArgs": [
+        "run",
+        "python",
+        "-m",
+        "tests.instance"
+      ],
+      "port": 8899
     }
   ]
 }

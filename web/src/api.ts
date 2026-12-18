@@ -288,6 +288,10 @@ export interface SiteInfo {
   mail_from: string
   homes: Record<string, string>
   recent: { id: string; kind: string; status: string; name: string; home: string; arrival: string; departure: string; amount_cents: number; blocked: string; hospitable_code?: string; at: string }[]
+  google: boolean
+  google_client_id: string
+  invoice: { business: string; address: string }
+  accounts: { total: number; recent: { name: string; email: string; verified: boolean; ways: string[]; stays: number; since: string }[] }
 }
 
 export async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -358,7 +362,8 @@ export const api = {
   hooks: () => request<HooksInfo>('GET', '/hooks'),
   site: () => request<SiteInfo>('GET', '/site'),
   confirmSiteBooking: (id: string) => request<{ status: string; blocked: string; hospitable_code: string; email: string }>('POST', `/site/booking/${encodeURIComponent(id)}/confirm`),
-  saveSite: (body: Partial<{ host: string; brand: string; tax_percent: number; cleaning_cents: Record<string, number>; stripe_key: string; vrbo: Record<string, { rating: number; count: number }>; resend_key: string; mail_from: string }>) => request<SiteInfo>('POST', '/site', body),
+  saveSite: (body: Partial<{ host: string; brand: string; tax_percent: number; cleaning_cents: Record<string, number>; stripe_key: string; vrbo: Record<string, { rating: number; count: number }>; resend_key: string; mail_from: string; google_client_id: string; google_client_secret: string; invoice_business: string; invoice_address: string }>) => request<SiteInfo>('POST', '/site', body),
+  cancelSiteBooking: (id: string) => request<{ status: string; refunded_cents: number }>('POST', `/site/booking/${encodeURIComponent(id)}/cancel`),
   testSiteEmail: (to: string) => request<{ ok: boolean }>('POST', '/site/test-email', { to }),
   setHookHost: (host: string) => request<HooksInfo>('POST', '/hooks', { host }),
   testHooks: () => request<{ ok: boolean; message: string }>('POST', '/hooks/test'),
